@@ -1,0 +1,14 @@
+# Cloudflare / Node
+backend/node_modules/
+backend/.wrangler/
+backend/.dev.vars
+
+# Secrets & local IDE files
+.env
+.env.*
+.agents/mcp_config.json
+.tmp/
+
+# OS
+.DS_Store
+Thumbs.db

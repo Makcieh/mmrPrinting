@@ -1,0 +1,29 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "MMR Printing (Flutter - Chrome)",
+      "cwd": "app",
+      "request": "launch",
+      "type": "dart",
+      "program": "lib/main.dart",
+      "args": ["-d", "chrome"],
+      "env": {
+        "TEMP": "${workspaceFolder}\\.tmp",
+        "TMP": "${workspaceFolder}\\.tmp"
+      }
+    },
+    {
+      "name": "MMR Printing (Flutter - Windows)",
+      "cwd": "app",
+      "request": "launch",
+      "type": "dart",
+      "program": "lib/main.dart",
+      "args": ["-d", "windows"],
+      "env": {
+        "TEMP": "${workspaceFolder}\\.tmp",
+        "TMP": "${workspaceFolder}\\.tmp"
+      }
+    }
+  ]
+}

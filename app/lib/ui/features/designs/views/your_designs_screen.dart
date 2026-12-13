@@ -1,0 +1,317 @@
+import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
+
+import '../../../../data/repositories/mmr_store.dart';
+import '../../../../domain/models/models.dart';
+import '../../../core/theme/app_tokens.dart';
+import '../../../core/widgets/app_buttons.dart';
+import '../../../core/widgets/app_cards.dart';
+import '../../../core/widgets/app_inputs.dart';
+
+/// Screen 11: Your Designs (`Your Designs — MMR Printing`)
+/// Supports both Carousel and Grid library views matching the Stitch design.
+class YourDesignsScreen extends StatefulWidget {
+  const YourDesignsScreen({super.key});
+
+  @override
+  State<YourDesignsScreen> createState() => _YourDesignsScreenState();
+}
+
+class _YourDesignsScreenState extends State<YourDesignsScreen> {
+  bool _isGridView = false;
+  String _filter = 'all';
+  int _carouselIndex = 0;
+
+  void _openPreview(BuildContext context, SavedDesign design) {
+    final path = design.is3d
+        ? '/designs/${design.id}/preview-3d'
+        : '/designs/${design.id}/preview-tee';
+    context.push(path);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final store = MmrScope.of(context);
+    final designs = store.designs.where((d) {
+      if (_filter == '3d') return d.is3d;
+      if (_filter == 'tee') return !d.is3d;
+      return true;
+    }).toList();
+
+    final safeIndex = designs.isEmpty
+        ? 0
+        : _carouselIndex.clamp(0, designs.length - 1);
+    final activeDesign = designs.isEmpty ? null : designs[safeIndex];
+
+    return Scaffold(
+      body: SafeArea(
+        child: MobileSafeBody(
+          child: ListView(
+            padding: const EdgeInsets.all(AppSpacing.lg),
+            children: [
+              // Header with Carousel / Grid toggle
+              Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('Your designs', style: AppTypography.h1),
+                        Text(
+                          "Designs you've sent or printed",
+                          style: AppTypography.bodySm,
+                        ),
+                      ],
+                    ),
+                  ),
+                  AppIconButton(
+                    icon: Icons.view_carousel_outlined,
+                    tooltip: 'Carousel view',
+                    onPressed: () => setState(() => _isGridView = false),
+                  ),
+                  const SizedBox(width: AppSpacing.xs),
+                  AppIconButton(
+                    icon: Icons.grid_view_outlined,
+                    tooltip: 'Grid view',
+                    onPressed: () => setState(() => _isGridView = true),
+                  ),
+                ],
+              ),
+              const SizedBox(height: AppSpacing.lg),
+
+              // Filter chips + count
+              Row(
+                children: [
+                  Expanded(
+                    child: SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: Row(
+                        children: [
+                          AppFilterChip(
+                            label: 'All files',
+                            selected: _filter == 'all',
+                            onTap: () => setState(() {
+                              _filter = 'all';
+                              _carouselIndex = 0;
+                            }),
+                          ),
+                          const SizedBox(width: AppSpacing.sm),
+                          AppFilterChip(
+                            label: '3D models',
+                            selected: _filter == '3d',
+                            onTap: () => setState(() {
+                              _filter = '3d';
+                              _carouselIndex = 0;
+                            }),
+                          ),
+                          const SizedBox(width: AppSpacing.sm),
+                          AppFilterChip(
+                            label: 'T-shirt art',
+                            selected: _filter == 'tee',
+                            onTap: () => setState(() {
+                              _filter = 'tee';
+                              _carouselIndex = 0;
+                            }),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: AppSpacing.sm),
+                  Text(
+                    '${designs.length} Designs',
+                    style: AppTypography.labelSm,
+                  ),
+                ],
+              ),
+              const SizedBox(height: AppSpacing.lg),
+
+              if (designs.isEmpty)
+                AppCard(
+                  child: Column(
+                    children: [
+                      const Icon(
+                        Icons.folder_open_outlined,
+                        size: 32,
+                        color: AppColors.secondary,
+                      ),
+                      const SizedBox(height: AppSpacing.sm),
+                      Text('No saved designs yet', style: AppTypography.h3),
+                      const SizedBox(height: AppSpacing.xs),
+                      Text(
+                        'Upload an STL, 3MF, PNG, or PDF file to preview and reuse it in quotes.',
+                        style: AppTypography.bodySm,
+                        textAlign: TextAlign.center,
+                      ),
+                    ],
+                  ),
+                )
+              else if (!_isGridView && activeDesign != null) ...[
+                // Carousel spotlight card
+                AppCard(
+                  onTap: () => _openPreview(context, activeDesign),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      AppMediaSlot(
+                        icon: activeDesign.is3d
+                            ? Icons.view_in_ar_outlined
+                            : Icons.checkroom_outlined,
+                        caption: activeDesign.specSummary,
+                        height: 196,
+                        badgeText:
+                            activeDesign.is3d ? '3D model' : 'T-shirt art',
+                      ),
+                      const SizedBox(height: AppSpacing.lg),
+                      Text(activeDesign.title, style: AppTypography.h2),
+                      const SizedBox(height: AppSpacing.xs),
+                      Text(
+                        activeDesign.specSummary,
+                        style: AppTypography.bodyMd,
+                      ),
+                      const SizedBox(height: AppSpacing.md),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          AppStatusBadge(
+                            label: activeDesign.materialOrFabric,
+                            tone: AppBadgeTone.neutral,
+                          ),
+                          Text(
+                            activeDesign.savedAgoLabel,
+                            style: AppTypography.bodySm,
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.md),
+
+                // Carousel controls
+                Row(
+                  children: [
+                    AppIconButton(
+                      icon: Icons.chevron_left,
+                      tooltip: 'Previous design',
+                      onPressed: safeIndex > 0
+                          ? () => setState(() => _carouselIndex = safeIndex - 1)
+                          : null,
+                    ),
+                    const SizedBox(width: AppSpacing.sm),
+                    AppIconButton(
+                      icon: Icons.chevron_right,
+                      tooltip: 'Next design',
+                      onPressed: safeIndex < designs.length - 1
+                          ? () => setState(() => _carouselIndex = safeIndex + 1)
+                          : null,
+                    ),
+                    const SizedBox(width: AppSpacing.md),
+                    Expanded(
+                      child: AppButton(
+                        label: 'Preview ${activeDesign.title}',
+                        trailingIcon: Icons.arrow_forward,
+                        onPressed: () => _openPreview(context, activeDesign),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: AppSpacing.md),
+                AppButton(
+                  label: 'Save a new design',
+                  tone: AppButtonTone.secondary,
+                  leadingIcon: Icons.add,
+                  onPressed: () => context.push('/print/add-file'),
+                ),
+              ] else ...[
+                // Library profile header card
+                AppCard(
+                  child: Row(
+                    children: [
+                      const MmrBrandMark(size: 40),
+                      const SizedBox(width: AppSpacing.md),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text('MMR Print Library', style: AppTypography.h3),
+                            Text(
+                              '@customer · Tagum City',
+                              style: AppTypography.bodySm,
+                            ),
+                          ],
+                        ),
+                      ),
+                      AppIconButton(
+                        icon: Icons.add,
+                        tooltip: 'Add design',
+                        onPressed: () => context.push('/print/add-file'),
+                      ),
+                      const SizedBox(width: AppSpacing.xs),
+                      AppIconButton(
+                        icon: Icons.chat_bubble_outline,
+                        tooltip: 'Order chat',
+                        onPressed: () => context.push('/chat/ord_0241'),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.md),
+
+                // 2-column grid of saved designs
+                GridView.builder(
+                  shrinkWrap: true,
+                  physics: const NeverScrollableScrollPhysics(),
+                  itemCount: designs.length,
+                  gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: 2,
+                    crossAxisSpacing: AppSpacing.md,
+                    mainAxisSpacing: AppSpacing.md,
+                    childAspectRatio: 0.85,
+                  ),
+                  itemBuilder: (context, index) {
+                    final item = designs[index];
+                    return AppCard(
+                      padding: const EdgeInsets.all(AppSpacing.md),
+                      onTap: () => _openPreview(context, item),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          AppMediaSlot(
+                            icon: item.is3d
+                                ? Icons.view_in_ar_outlined
+                                : Icons.checkroom_outlined,
+                            caption: item.fileFormat,
+                            height: 94,
+                            badgeText: item.is3d ? '3D model' : 'T-shirt art',
+                          ),
+                          const SizedBox(height: AppSpacing.sm),
+                          Text(
+                            item.title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: AppTypography.h3.copyWith(fontSize: 14),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            '${item.fileFormat} · ${item.materialOrFabric}',
+                            style: AppTypography.bodySm,
+                          ),
+                          const Spacer(),
+                          Text(
+                            item.savedAgoLabel,
+                            style: AppTypography.bodySm.copyWith(fontSize: 11),
+                          ),
+                        ],
+                      ),
+                    );
+                  },
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}

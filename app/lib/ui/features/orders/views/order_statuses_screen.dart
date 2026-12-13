@@ -1,0 +1,300 @@
+import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
+
+import '../../../../data/repositories/mmr_store.dart';
+import '../../../../domain/models/models.dart';
+import '../../../core/theme/app_tokens.dart';
+import '../../../core/widgets/app_buttons.dart';
+import '../../../core/widgets/app_cards.dart';
+import '../../../core/widgets/app_dialogs.dart';
+import '../../../core/widgets/app_inputs.dart';
+
+/// Screen 05: Order Statuses (`Order Statuses — MMR Printing`)
+class OrderStatusesScreen extends StatefulWidget {
+  const OrderStatusesScreen({super.key});
+
+  @override
+  State<OrderStatusesScreen> createState() => _OrderStatusesScreenState();
+}
+
+class _OrderStatusesScreenState extends State<OrderStatusesScreen> {
+  String _selectedFilter = 'all';
+
+  List<PrintOrder> _applyFilter(List<PrintOrder> orders) {
+    return switch (_selectedFilter) {
+      'in_progress' => orders
+          .where(
+            (o) =>
+                o.status == OrderStatus.quoted ||
+                o.status == OrderStatus.proofReview ||
+                o.status == OrderStatus.printing,
+          )
+          .toList(),
+      'pickup_ready' =>
+        orders.where((o) => o.status == OrderStatus.pickupReady).toList(),
+      'completed' =>
+        orders.where((o) => o.status == OrderStatus.completed).toList(),
+      _ => orders,
+    };
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final store = MmrScope.of(context);
+    final orders = store.customerOrders;
+    final filtered = _applyFilter(orders);
+
+    return Scaffold(
+      body: SafeArea(
+        child: MobileSafeBody(
+          child: ListView(
+            padding: const EdgeInsets.all(AppSpacing.lg),
+            children: [
+              // Header
+              Row(
+                children: [
+                  AppIconButton(
+                    icon: Icons.arrow_back,
+                    tooltip: 'Home',
+                    onPressed: () => context.go('/home'),
+                  ),
+                  const SizedBox(width: AppSpacing.md),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('Your orders', style: AppTypography.h2),
+                        Text(
+                          'Track proofs, printing & pickup',
+                          style: AppTypography.bodySm,
+                        ),
+                      ],
+                    ),
+                  ),
+                  AppButton(
+                    label: 'Chat',
+                    tone: AppButtonTone.secondary,
+                    leadingIcon: Icons.chat_bubble_outline,
+                    expanded: false,
+                    compact: true,
+                    onPressed: () {
+                      final first = orders.firstOrNull;
+                      context.push('/chat/${first?.id ?? 'ord_0241'}');
+                    },
+                  ),
+                ],
+              ),
+              const SizedBox(height: AppSpacing.lg),
+
+              // Filter chips
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: [
+                    AppFilterChip(
+                      label: 'All (${orders.length})',
+                      selected: _selectedFilter == 'all',
+                      onTap: () => setState(() => _selectedFilter = 'all'),
+                    ),
+                    const SizedBox(width: AppSpacing.sm),
+                    AppFilterChip(
+                      label: 'In progress',
+                      selected: _selectedFilter == 'in_progress',
+                      onTap: () =>
+                          setState(() => _selectedFilter = 'in_progress'),
+                    ),
+                    const SizedBox(width: AppSpacing.sm),
+                    AppFilterChip(
+                      label: 'Pickup ready',
+                      selected: _selectedFilter == 'pickup_ready',
+                      onTap: () =>
+                          setState(() => _selectedFilter = 'pickup_ready'),
+                    ),
+                    const SizedBox(width: AppSpacing.sm),
+                    AppFilterChip(
+                      label: 'Completed',
+                      selected: _selectedFilter == 'completed',
+                      onTap: () =>
+                          setState(() => _selectedFilter = 'completed'),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: AppSpacing.lg),
+
+              if (filtered.isEmpty)
+                AppCard(
+                  child: Column(
+                    children: [
+                      const Icon(
+                        Icons.inventory_2_outlined,
+                        size: 32,
+                        color: AppColors.secondary,
+                      ),
+                      const SizedBox(height: AppSpacing.sm),
+                      Text('No orders in this filter', style: AppTypography.h3),
+                      const SizedBox(height: AppSpacing.xs),
+                      Text(
+                        'Start a new custom print or browse ready-made designs.',
+                        style: AppTypography.bodySm,
+                        textAlign: TextAlign.center,
+                      ),
+                    ],
+                  ),
+                ),
+
+              for (final order in filtered) ...[
+                _OrderStatusCard(order: order),
+                const SizedBox(height: AppSpacing.md),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _OrderStatusCard extends StatelessWidget {
+  const _OrderStatusCard({required this.order});
+  final PrintOrder order;
+
+  @override
+  Widget build(BuildContext context) {
+    final store = MmrScope.of(context);
+
+    return AppCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              AppMediaSlot(
+                icon: order.serviceType == PrintServiceType.threeDPrinting
+                    ? Icons.view_in_ar_outlined
+                    : Icons.checkroom_outlined,
+                caption: order.orderCode,
+                width: 56,
+                height: 56,
+              ),
+              const SizedBox(width: AppSpacing.md),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(order.title, style: AppTypography.h3),
+                    const SizedBox(height: 2),
+                    Text(
+                      '${order.orderCode} · ${order.specSummary} · ₱${order.pricePhp}',
+                      style: AppTypography.bodySm,
+                    ),
+                  ],
+                ),
+              ),
+              AppStatusBadge.fromOrderStatus(order.status),
+            ],
+          ),
+          if (order.status != OrderStatus.completed) ...[
+            const SizedBox(height: AppSpacing.md),
+            AppOrderTrackerBar(status: order.status),
+          ],
+          if (order.etaOrNote.isNotEmpty) ...[
+            const SizedBox(height: AppSpacing.md),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Expanded(
+                  child: Text(
+                    order.etaOrNote,
+                    style: AppTypography.bodySm.copyWith(
+                      color: order.status == OrderStatus.pickupReady
+                          ? AppColors.success
+                          : AppColors.secondary,
+                      fontWeight: order.status == OrderStatus.pickupReady
+                          ? FontWeight.w600
+                          : FontWeight.w400,
+                    ),
+                  ),
+                ),
+                if (order.status == OrderStatus.pickupReady)
+                  AppStatusBadge(
+                    label: 'Code ${order.pickupCode}',
+                    tone: AppBadgeTone.success,
+                  ),
+              ],
+            ),
+          ],
+          const SizedBox(height: AppSpacing.md),
+          _buildActionRow(context, store),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildActionRow(BuildContext context, MmrStore store) {
+    switch (order.status) {
+      case OrderStatus.proofReview:
+        return Row(
+          children: [
+            Expanded(
+              child: AppButton(
+                label: 'Review proof',
+                leadingIcon: Icons.fact_check_outlined,
+                compact: true,
+                onPressed: () => context.push('/chat/${order.id}'),
+              ),
+            ),
+            const SizedBox(width: AppSpacing.sm),
+            Expanded(
+              child: AppButton(
+                label: 'Preview',
+                tone: AppButtonTone.secondary,
+                leadingIcon: Icons.visibility_outlined,
+                compact: true,
+                onPressed: () {
+                  final route =
+                      order.serviceType == PrintServiceType.threeDPrinting
+                          ? '/designs/des_wave/preview-3d'
+                          : '/designs/des_campus_tee/preview-tee';
+                  context.push(route);
+                },
+              ),
+            ),
+          ],
+        );
+      case OrderStatus.quoted:
+      case OrderStatus.printing:
+        return AppButton(
+          label: 'Message studio',
+          tone: AppButtonTone.secondary,
+          leadingIcon: Icons.chat_bubble_outline,
+          compact: true,
+          onPressed: () => context.push('/chat/${order.id}'),
+        );
+      case OrderStatus.pickupReady:
+        return AppButton(
+          label: 'View pickup instructions',
+          tone: AppButtonTone.secondary,
+          leadingIcon: Icons.location_on_outlined,
+          compact: true,
+          onPressed: () => context.push('/chat/${order.id}'),
+        );
+      case OrderStatus.completed:
+        return AppButton(
+          label: 'Reorder',
+          tone: AppButtonTone.secondary,
+          leadingIcon: Icons.refresh,
+          compact: true,
+          onPressed: () async {
+            final newOrder = await store.reorderExisting(order);
+            if (!context.mounted) return;
+            showAppToast(
+              context,
+              'Reorder ${newOrder.orderCode} created for ${newOrder.title}.',
+            );
+          },
+        );
+    }
+  }
+}

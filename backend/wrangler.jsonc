@@ -1,0 +1,30 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "mmr-printing-api",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-13",
+  "observability": {
+    "enabled": true,
+    "traces": {
+      "enabled": true
+    }
+  },
+  "vars": {
+    "APP_ENV": "development",
+    "STUDIO_LOCATION": "Apokon, Tagum City"
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "mmr_printing_db",
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "r2_buckets": [
+    {
+      "binding": "DESIGN_BUCKET",
+      "bucket_name": "mmr-printing-designs"
+    }
+  ]
+}
