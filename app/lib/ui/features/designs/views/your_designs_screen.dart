@@ -146,7 +146,52 @@ class _YourDesignsScreenState extends State<YourDesignsScreen> {
               ),
               const SizedBox(height: AppSpacing.lg),
 
-              if (designs.isEmpty)
+              if (store.isGuest)
+                AppCard(
+                  child: Column(
+                    children: [
+                      const Icon(
+                        Icons.person_add_alt_1_outlined,
+                        size: 36,
+                        color: AppColors.accent,
+                      ),
+                      const SizedBox(height: AppSpacing.sm),
+                      Text(
+                        'Sign up to save your designs',
+                        style: AppTypography.h3,
+                        textAlign: TextAlign.center,
+                      ),
+                      const SizedBox(height: AppSpacing.xs),
+                      Text(
+                        'You are browsing as Guest. Create a free MMR Printing account to upload .blend, .stl, and tee artwork to your personal library.',
+                        style: AppTypography.bodySm,
+                        textAlign: TextAlign.center,
+                      ),
+                      const SizedBox(height: AppSpacing.lg),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: AppButton(
+                              label: 'Create free account',
+                              tone: AppButtonTone.accent,
+                              trailingIcon: Icons.arrow_forward,
+                              onPressed: () => context.push('/sign-up'),
+                            ),
+                          ),
+                          const SizedBox(width: AppSpacing.sm),
+                          Expanded(
+                            child: AppButton(
+                              label: 'Sign in',
+                              tone: AppButtonTone.secondary,
+                              onPressed: () => context.push('/sign-in'),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                )
+              else if (designs.isEmpty)
                 AppCard(
                   child: Column(
                     children: [

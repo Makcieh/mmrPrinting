@@ -16,14 +16,15 @@ abstract final class AppColors {
   static const Color accentHover = Color(0xFF1D4ED8);
   static const Color accentSubtle = Color(0xFFEFF6FF);
 
-  static const Color neutralBg = Color(0xFFF8FAFC);
-  static const Color surface = Color(0xFFFFFFFF);
-  static const Color surfaceRaised = Color(0xFFFFFFFF);
-  static const Color border = Color(0xFFE2E8F0);
-  static const Color borderSubtle = Color(0xFFF1F5F9);
+  // Soft studio off-white palette (no harsh pure #FFFFFF glare)
+  static const Color neutralBg = Color(0xFFEEF2F6);
+  static const Color surface = Color(0xFFF8F9FB);
+  static const Color surfaceRaised = Color(0xFFFAFBFD);
+  static const Color border = Color(0xFFDCE3EC);
+  static const Color borderSubtle = Color(0xFFE8EEF5);
 
   /// Border on hover for interactive cards — a step between border and tertiary.
-  static const Color borderStrong = Color(0xFFCBD5E1);
+  static const Color borderStrong = Color(0xFFC4CFDD);
 
   static const Color success = Color(0xFF05825C);
   static const Color successSubtle = Color(0xFFECFDF5);

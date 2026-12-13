@@ -59,13 +59,10 @@ class WelcomeScreen extends StatelessWidget {
                 ),
                 const SizedBox(height: AppSpacing.md),
                 AppButton(
-                  label: 'Open Admin Studio',
+                  label: 'Create free account',
                   tone: AppButtonTone.tertiary,
-                  leadingIcon: Icons.admin_panel_settings_outlined,
-                  onPressed: () {
-                    store.toggleStudioAdminMode(true);
-                    context.go('/admin/orders');
-                  },
+                  leadingIcon: Icons.person_add_alt_1_outlined,
+                  onPressed: () => context.push('/sign-up'),
                 ),
               ],
             ),
@@ -86,7 +83,7 @@ class WelcomeScreen extends StatelessWidget {
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      // Top bar: Admin Studio quick link + Apokon, Tagum
+                      // Top bar: Apokon, Tagum studio location
                       Padding(
                         padding: const EdgeInsets.fromLTRB(
                           AppSpacing.lg,
@@ -95,25 +92,8 @@ class WelcomeScreen extends StatelessWidget {
                           AppSpacing.sm,
                         ),
                         child: Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          mainAxisAlignment: MainAxisAlignment.end,
                           children: [
-                            TextButton(
-                              onPressed: () {
-                                store.toggleStudioAdminMode(true);
-                                context.go('/admin/orders');
-                              },
-                              style: TextButton.styleFrom(
-                                foregroundColor:
-                                    AppColors.surface.withValues(alpha: 0.78),
-                              ),
-                              child: Text(
-                                'Admin Studio',
-                                style: AppTypography.labelSm.copyWith(
-                                  color:
-                                      AppColors.surface.withValues(alpha: 0.78),
-                                ),
-                              ),
-                            ),
                             Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [

@@ -7,6 +7,7 @@ import '../../../core/layout/app_breakpoints.dart';
 import '../../../core/theme/app_tokens.dart';
 import '../../../core/widgets/app_buttons.dart';
 import '../../../core/widgets/app_cards.dart';
+import '../../../core/widgets/app_dialogs.dart';
 import '../../../core/widgets/app_inputs.dart';
 import '../../../core/widgets/app_vfx_headers.dart';
 
@@ -127,9 +128,19 @@ class NewPrintServiceScreen extends StatelessWidget {
 
               // Need design help card
               AppCard(
-                onTap: () {
-                  final orderId =
-                      store.customerOrders.firstOrNull?.id ?? 'ord_0241';
+                onTap: () async {
+                  final allowed = await requireCustomerAccount(
+                    context,
+                    actionTitle: 'Sign up to chat with studio',
+                    actionMessage:
+                        'Create a free MMR Printing account to message Apokon Studio about your custom print idea.',
+                  );
+                  if (!allowed || !context.mounted) return;
+                  final orderId = store.customerOrders.firstOrNull?.id;
+                  if (orderId == null) {
+                    context.push('/print/add-file');
+                    return;
+                  }
                   context.push('/chat/$orderId');
                 },
                 child: Row(
@@ -171,9 +182,20 @@ class NewPrintServiceScreen extends StatelessWidget {
               const SizedBox(height: AppSpacing.xl),
 
               AppButton(
-                label: 'Choose a saved design',
+                label: store.isGuest
+                    ? 'Sign up to continue print quote'
+                    : 'Choose a saved design',
                 trailingIcon: Icons.arrow_forward,
-                onPressed: () => context.push('/print/design'),
+                onPressed: () async {
+                  final allowed = await requireCustomerAccount(
+                    context,
+                    actionTitle: 'Sign up to start a print quote',
+                    actionMessage:
+                        'Create a free account to upload .blend, .stl, or tee artwork, save designs, and request custom studio quotes.',
+                  );
+                  if (!allowed || !context.mounted) return;
+                  context.push('/print/design');
+                },
               ),
               const SizedBox(height: AppSpacing.sm),
               Center(

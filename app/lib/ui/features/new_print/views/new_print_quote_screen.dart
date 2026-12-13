@@ -31,6 +31,13 @@ class _NewPrintQuoteScreenState extends State<NewPrintQuoteScreen> {
     MmrStore store,
     String designTitle,
   ) async {
+    final allowed = await requireCustomerAccount(
+      context,
+      actionTitle: 'Sign up to send your quote request',
+      actionMessage:
+          'Create a free MMR Printing account to submit quotes and receive live proofs in Order Chat.',
+    );
+    if (!allowed || !context.mounted) return;
     final qty = store.quoteDraft.quantity;
     final confirmed = await showAppConfirmDialog(
       context,

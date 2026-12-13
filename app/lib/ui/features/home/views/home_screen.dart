@@ -8,6 +8,7 @@ import '../../../core/motion/app_motion_widgets.dart';
 import '../../../core/theme/app_tokens.dart';
 import '../../../core/widgets/app_buttons.dart';
 import '../../../core/widgets/app_cards.dart';
+import '../../../core/widgets/app_dialogs.dart';
 import '../../../core/widgets/app_inputs.dart';
 import '../../../core/widgets/app_studio_visuals.dart';
 import '../../../core/widgets/app_vfx_headers.dart';
@@ -30,6 +31,85 @@ class HomeScreen extends StatelessWidget {
     final showMobileTopIdentity = AppBreakpoints.isCompact(context);
 
     Widget buildActiveOrderSection() {
+      if (store.isGuest) {
+        return AppEntrance(
+          index: 0,
+          child: AppCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Container(
+                      width: 42,
+                      height: 42,
+                      decoration: BoxDecoration(
+                        gradient: const LinearGradient(
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                          colors: [AppColors.vfxAbyss, AppColors.vfxCobalt],
+                        ),
+                        borderRadius: AppRadius.brSm,
+                      ),
+                      child: const Icon(
+                        Icons.person_add_alt_1_outlined,
+                        color: AppColors.vfxIce,
+                        size: 20,
+                      ),
+                    ),
+                    const SizedBox(width: AppSpacing.md),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text('Browsing as Guest', style: AppTypography.h3),
+                          Text(
+                            'Sign up free to save files & place orders',
+                            style: AppTypography.bodySm,
+                          ),
+                        ],
+                      ),
+                    ),
+                    const AppStatusBadge(
+                      label: 'Guest',
+                      tone: AppBadgeTone.accent,
+                    ),
+                  ],
+                ),
+                const SizedBox(height: AppSpacing.md),
+                Text(
+                  'Create a free MMR Printing account to upload .blend or .stl files, order from the ready-made shop, track live proofs, and chat with Apokon Studio.',
+                  style: AppTypography.bodySm,
+                ),
+                const SizedBox(height: AppSpacing.md),
+                Row(
+                  children: [
+                    Expanded(
+                      child: AppButton(
+                        label: 'Sign up free',
+                        tone: AppButtonTone.accent,
+                        trailingIcon: Icons.arrow_forward,
+                        compact: true,
+                        onPressed: () => context.push('/sign-up'),
+                      ),
+                    ),
+                    const SizedBox(width: AppSpacing.sm),
+                    Expanded(
+                      child: AppButton(
+                        label: 'Sign in',
+                        tone: AppButtonTone.secondary,
+                        compact: true,
+                        onPressed: () => context.push('/sign-in'),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        );
+      }
+
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -44,7 +124,21 @@ class HomeScreen extends StatelessWidget {
             ],
           ),
           const SizedBox(height: AppSpacing.sm),
-          if (activeOrder != null)
+          if (activeOrder == null)
+            AppCard(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('No active orders yet', style: AppTypography.h3),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Start a custom 3D print, Blender polish, or ready-made tee order to track it live here.',
+                    style: AppTypography.bodySm,
+                  ),
+                ],
+              ),
+            )
+          else
             AppEntrance(
               index: 0,
               child: AppCard(
@@ -55,8 +149,7 @@ class HomeScreen extends StatelessWidget {
                     Row(
                       children: [
                         AppMediaSlot(
-                          icon: activeOrder.serviceType ==
-                                  PrintServiceType.threeDPrinting
+                          icon: activeOrder.serviceType.is3dFamily
                               ? Icons.view_in_ar_outlined
                               : Icons.checkroom_outlined,
                           caption: activeOrder.title,
@@ -94,7 +187,8 @@ class HomeScreen extends StatelessWidget {
                         tone: AppButtonTone.secondary,
                         leadingIcon: Icons.chat_bubble_outline,
                         compact: true,
-                        onPressed: () => context.push('/chat/${activeOrder.id}'),
+                        onPressed: () =>
+                            context.push('/chat/${activeOrder.id}'),
                       ),
                     ],
                   ],
@@ -113,20 +207,33 @@ class HomeScreen extends StatelessWidget {
             Text('Quick studio actions', style: AppTypography.h3),
             const SizedBox(height: AppSpacing.xs),
             Text(
-              'Jump straight to uploading a file, previewing saved models, or messaging Apokon Studio.',
+              store.isGuest
+                  ? 'Sign up to upload files, preview saved models, or message Apokon Studio.'
+                  : 'Jump straight to uploading a file, previewing saved models, or messaging Apokon Studio.',
               style: AppTypography.bodySm,
             ),
             const SizedBox(height: AppSpacing.md),
             AppButton(
-              label: 'Upload STL / PNG file',
+              label: 'Upload STL / BLEND / PNG file',
               tone: AppButtonTone.secondary,
               leadingIcon: Icons.upload_file_outlined,
               compact: true,
-              onPressed: () => context.push('/print/add-file'),
+              onPressed: () async {
+                final allowed = await requireCustomerAccount(
+                  context,
+                  actionTitle: 'Sign up to upload design files',
+                  actionMessage:
+                      'Create a free MMR Printing account to upload .blend, .stl, or tee artwork and request studio quotes.',
+                );
+                if (!allowed || !context.mounted) return;
+                context.push('/print/add-file');
+              },
             ),
             const SizedBox(height: AppSpacing.sm),
             AppButton(
-              label: 'Open saved designs (${store.designs.length})',
+              label: store.isGuest
+                  ? 'Saved designs (Sign up)'
+                  : 'Open saved designs (${store.designs.length})',
               tone: AppButtonTone.secondary,
               leadingIcon: Icons.folder_open_outlined,
               compact: true,
@@ -491,8 +598,23 @@ class HomeScreen extends StatelessWidget {
                             icon: Icons.chat_bubble,
                             accent: true,
                             badgeCount: store.totalCustomerUnreadMessages,
-                            onPressed: () {
-                              final targetId = activeOrder?.id ?? 'ord_0241';
+                            onPressed: () async {
+                              final allowed = await requireCustomerAccount(
+                                context,
+                                actionTitle: 'Sign up to chat with studio',
+                                actionMessage:
+                                    'Create a free account to message Apokon Studio and review custom print proofs.',
+                              );
+                              if (!allowed || !context.mounted) return;
+                              final targetId = activeOrder?.id;
+                              if (targetId == null) {
+                                showAppToast(
+                                  context,
+                                  'Start a print quote or ready-made order to chat about it.',
+                                );
+                                context.go('/print');
+                                return;
+                              }
                               context.push('/chat/$targetId');
                             },
                           ),
@@ -502,15 +624,37 @@ class HomeScreen extends StatelessWidget {
                             onSelected: (value) {
                               if (value == 'sync') {
                                 showBackendSyncSheet(context);
-                              } else if (value == 'admin') {
-                                store.toggleStudioAdminMode(true);
-                                context.go('/admin/orders');
+                              } else if (value == 'sign_up') {
+                                context.push('/sign-up');
+                              } else if (value == 'sign_in') {
+                                context.push('/sign-in');
                               } else if (value == 'sign_out') {
                                 store.signOut();
                                 context.go('/welcome');
                               }
                             },
                             itemBuilder: (context) => [
+                              if (store.isGuest) ...[
+                                const PopupMenuItem(
+                                  value: 'sign_up',
+                                  child: ListTile(
+                                    dense: true,
+                                    contentPadding: EdgeInsets.zero,
+                                    leading:
+                                        Icon(Icons.person_add_alt_1_outlined),
+                                    title: Text('Create free account'),
+                                  ),
+                                ),
+                                const PopupMenuItem(
+                                  value: 'sign_in',
+                                  child: ListTile(
+                                    dense: true,
+                                    contentPadding: EdgeInsets.zero,
+                                    leading: Icon(Icons.login),
+                                    title: Text('Sign in'),
+                                  ),
+                                ),
+                              ],
                               PopupMenuItem(
                                 value: 'sync',
                                 child: ListTile(
@@ -528,26 +672,16 @@ class HomeScreen extends StatelessWidget {
                                   ),
                                 ),
                               ),
-                              const PopupMenuItem(
-                                value: 'admin',
-                                child: ListTile(
-                                  dense: true,
-                                  contentPadding: EdgeInsets.zero,
-                                  leading: Icon(
-                                    Icons.admin_panel_settings_outlined,
+                              if (!store.isGuest)
+                                const PopupMenuItem(
+                                  value: 'sign_out',
+                                  child: ListTile(
+                                    dense: true,
+                                    contentPadding: EdgeInsets.zero,
+                                    leading: Icon(Icons.logout),
+                                    title: Text('Sign out'),
                                   ),
-                                  title: Text('Switch to Admin Studio'),
                                 ),
-                              ),
-                              const PopupMenuItem(
-                                value: 'sign_out',
-                                child: ListTile(
-                                  dense: true,
-                                  contentPadding: EdgeInsets.zero,
-                                  leading: Icon(Icons.logout),
-                                  title: Text('Sign out'),
-                                ),
-                              ),
                             ],
                             child: Container(
                               width: 36,
@@ -562,7 +696,7 @@ class HomeScreen extends StatelessWidget {
                                 ),
                               ),
                               child: Text(
-                                user?.initials ?? 'MA',
+                                user?.initials ?? 'G',
                                 style: AppTypography.labelSm.copyWith(
                                   color: AppColors.surface,
                                 ),
@@ -584,7 +718,9 @@ class HomeScreen extends StatelessWidget {
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Text(
-                                  'HI, ${(user?.firstName ?? 'Michael').toUpperCase()} · APOKON, TAGUM CITY',
+                                  store.isGuest
+                                      ? 'WELCOME, GUEST · APOKON, TAGUM CITY'
+                                      : 'HI, ${(user?.firstName ?? 'Guest').toUpperCase()} · APOKON, TAGUM CITY',
                                   style: AppTypography.labelSm.copyWith(
                                     color: AppColors.vfxIce,
                                     letterSpacing: 0.7,
@@ -621,7 +757,9 @@ class HomeScreen extends StatelessWidget {
                       )
                     else ...[
                       Text(
-                        'HI, ${(user?.firstName ?? 'Michael').toUpperCase()}',
+                        store.isGuest
+                            ? 'WELCOME, GUEST'
+                            : 'HI, ${(user?.firstName ?? 'Guest').toUpperCase()}',
                         style: AppTypography.labelSm.copyWith(
                           color: AppColors.vfxIce,
                           letterSpacing: 0.7,

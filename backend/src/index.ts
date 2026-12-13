@@ -10,9 +10,77 @@ import {
   verifySessionToken,
 } from './auth';
 
-type WorkerEnv = Env & {
+type WorkerEnv = Omit<Env, 'APP_ENV'> & {
+  APP_ENV: string;
+  DESIGN_BUCKET?: R2Bucket;
   SESSION_SECRET?: string;
 };
+
+async function storeBinaryFile(
+  env: WorkerEnv,
+  key: string,
+  req: Request,
+  contentType: string,
+): Promise<{ storage: 'r2' | 'd1'; error?: string }> {
+  if (env.DESIGN_BUCKET) {
+    if (!req.body) return { storage: 'r2', error: 'File stream body is required.' };
+    await env.DESIGN_BUCKET.put(key, req.body, {
+      httpMetadata: { contentType },
+    });
+    return { storage: 'r2' };
+  }
+
+  const buffer = await req.arrayBuffer();
+  if (buffer.byteLength === 0) {
+    return { storage: 'd1', error: 'File body is empty.' };
+  }
+  if (buffer.byteLength > 1_500_000) {
+    return {
+      storage: 'd1',
+      error:
+        'Files over 1.5 MB require R2 storage. Enable R2 in the Cloudflare Dashboard to stream up to 50 MB.',
+    };
+  }
+  await env.DB.prepare(
+    'INSERT OR REPLACE INTO design_files (object_key, content_type, data) VALUES (?, ?, ?)',
+  )
+    .bind(key, contentType, new Uint8Array(buffer))
+    .run();
+  return { storage: 'd1' };
+}
+
+async function readBinaryFile(
+  env: WorkerEnv,
+  key: string,
+): Promise<{ body: BodyInit; contentType: string; etag?: string } | null> {
+  if (env.DESIGN_BUCKET) {
+    const object = await env.DESIGN_BUCKET.get(key);
+    if (object) {
+      return {
+        body: object.body,
+        contentType:
+          object.httpMetadata?.contentType ?? 'application/octet-stream',
+        etag: object.httpEtag,
+      };
+    }
+  }
+
+  const row = await env.DB.prepare(
+    'SELECT content_type, data FROM design_files WHERE object_key = ?',
+  )
+    .bind(key)
+    .first<{ content_type: string; data: ArrayBuffer | number[] }>();
+  if (!row) return null;
+
+  const bytes =
+    row.data instanceof ArrayBuffer
+      ? new Uint8Array(row.data)
+      : new Uint8Array(row.data);
+  return {
+    body: bytes,
+    contentType: row.content_type || 'application/octet-stream',
+  };
+}
 
 type AppEnv = {
   Bindings: WorkerEnv;
@@ -31,6 +99,48 @@ interface UserRow {
 }
 
 const app = new Hono<AppEnv>();
+
+interface StudioSettingsRow {
+  id: string;
+  studio_name: string;
+  studio_address: string;
+  studio_hours: string;
+  contact_phone: string;
+  gcash_account_name: string;
+  gcash_number: string;
+  gcash_qr_key: string | null;
+}
+
+async function getStudioConfig(db: D1Database) {
+  const row = await db
+    .prepare('SELECT * FROM studio_settings WHERE id = ?')
+    .bind('default')
+    .first<StudioSettingsRow>();
+  const qrKey = row?.gcash_qr_key ?? null;
+  return {
+    studioName: row?.studio_name ?? 'MMR Printing',
+    studioAddress: row?.studio_address ?? 'Apokon, Tagum City',
+    studioHours: row?.studio_hours ?? 'Open 9:00 AM – 6:00 PM',
+    contactPhone: row?.contact_phone ?? '0917 842 1904',
+    gcashAccountName: row?.gcash_account_name ?? 'MMR PRINTING TAGUM',
+    gcashNumber: row?.gcash_number ?? '0917 842 1904',
+    gcashQrUrl: qrKey ? `/api/files/${qrKey}` : null,
+  };
+}
+
+async function checkOrderAccess(
+  db: D1Database,
+  orderId: string,
+  session: SessionPayload,
+): Promise<'ok' | 'not_found' | 'forbidden'> {
+  if (session.role === 'admin') return 'ok';
+  const row = await db
+    .prepare('SELECT user_id FROM orders WHERE id = ?')
+    .bind(orderId)
+    .first<{ user_id: string }>();
+  if (!row) return 'not_found';
+  return row.user_id === session.sub ? 'ok' : 'forbidden';
+}
 
 function getSigningSecret(env: WorkerEnv): string {
   if (env.SESSION_SECRET && env.SESSION_SECRET.length >= 16) {
@@ -84,6 +194,7 @@ app.get('/api/health', (c) => {
     service: 'mmr-printing-api',
     location: c.env.STUDIO_LOCATION,
     env: c.env.APP_ENV,
+    storage: c.env.DESIGN_BUCKET ? 'r2' : 'd1_fallback',
   });
 });
 
@@ -107,7 +218,7 @@ app.post('/api/auth/sign-in', async (c) => {
 
   if (!user) {
     return c.json(
-      { error: 'Account not found. Try signing up or using michael@example.com.' },
+      { error: 'Invalid email or password.' },
       401,
     );
   }
@@ -216,34 +327,222 @@ app.get('/api/auth/me', (c) => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// Single-Call Bootstrap Hydration (Shop + Designs + Orders + Messages)
-// ---------------------------------------------------------------------------
-app.get('/api/bootstrap', async (c) => {
+app.post('/api/auth/change-password', async (c) => {
   const session = c.get('session');
-  const userId = session?.sub ?? c.req.query('userId') ?? 'usr_michael';
+  if (!session) {
+    return c.json({ error: 'Authentication required.' }, 401);
+  }
+  const body = await c.req.json<{
+    currentPassword?: string;
+    newPassword?: string;
+  }>();
+  const currentPassword = body.currentPassword ?? '';
+  const newPassword = body.newPassword ?? '';
+  if (newPassword.length < 8) {
+    return c.json(
+      { error: 'New password must be at least 8 characters.' },
+      400,
+    );
+  }
 
-  const [shopRes, designsRes, ordersRes, messagesRes] = await c.env.DB.batch([
+  const user = await c.env.DB.prepare(
+    'SELECT id, password_hash FROM users WHERE id = ?',
+  )
+    .bind(session.sub)
+    .first<{ id: string; password_hash: string }>();
+  if (!user) {
+    return c.json({ error: 'Account not found.' }, 404);
+  }
+
+  const valid = await verifyPassword(
+    currentPassword,
+    user.password_hash,
+    c.env.APP_ENV === 'development',
+  );
+  if (!valid) {
+    return c.json({ error: 'Current password is incorrect.' }, 401);
+  }
+
+  const nextHash = await hashPassword(newPassword);
+  await c.env.DB.prepare('UPDATE users SET password_hash = ? WHERE id = ?')
+    .bind(nextHash, user.id)
+    .run();
+
+  return c.json({ ok: true, message: 'Password updated successfully.' });
+});
+
+// ---------------------------------------------------------------------------
+// Studio Settings (Public Read, Strict Admin Write + Demo Reset)
+// ---------------------------------------------------------------------------
+app.get('/api/studio/config', async (c) => {
+  const config = await getStudioConfig(c.env.DB);
+  return c.json({ studioConfig: config });
+});
+
+app.put('/api/admin/studio/config', async (c) => {
+  const session = c.get('session');
+  if (!session) return c.json({ error: 'Authentication required.' }, 401);
+  if (session.role !== 'admin') {
+    return c.json({ error: 'Admin Studio privileges required.' }, 403);
+  }
+
+  const body = await c.req.json<{
+    studioName?: string;
+    studioAddress?: string;
+    studioHours?: string;
+    contactPhone?: string;
+    gcashAccountName?: string;
+    gcashNumber?: string;
+  }>();
+
+  const current = await getStudioConfig(c.env.DB);
+  await c.env.DB.prepare(
+    `INSERT INTO studio_settings (
+      id, studio_name, studio_address, studio_hours, contact_phone,
+      gcash_account_name, gcash_number, updated_at
+    ) VALUES ('default', ?, ?, ?, ?, ?, ?, datetime('now'))
+    ON CONFLICT(id) DO UPDATE SET
+      studio_name = excluded.studio_name,
+      studio_address = excluded.studio_address,
+      studio_hours = excluded.studio_hours,
+      contact_phone = excluded.contact_phone,
+      gcash_account_name = excluded.gcash_account_name,
+      gcash_number = excluded.gcash_number,
+      updated_at = datetime('now')`,
+  )
+    .bind(
+      body.studioName?.trim() || current.studioName,
+      body.studioAddress?.trim() || current.studioAddress,
+      body.studioHours?.trim() || current.studioHours,
+      body.contactPhone?.trim() || current.contactPhone,
+      body.gcashAccountName?.trim() || current.gcashAccountName,
+      body.gcashNumber?.trim() || current.gcashNumber,
+    )
+    .run();
+
+  const updated = await getStudioConfig(c.env.DB);
+  return c.json({ ok: true, studioConfig: updated });
+});
+
+app.put('/api/admin/studio/gcash-qr', async (c) => {
+  const session = c.get('session');
+  if (!session) return c.json({ error: 'Authentication required.' }, 401);
+  if (session.role !== 'admin') {
+    return c.json({ error: 'Admin Studio privileges required.' }, 403);
+  }
+
+  const contentType = c.req.header('content-type') ?? 'image/png';
+  const rawName = c.req.header('x-file-name') ?? 'gcash_qr.png';
+  const safeName = rawName.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 80);
+  const key = `studio/gcash-qr-${crypto.randomUUID().slice(0, 8)}-${safeName}`;
+
+  const stored = await storeBinaryFile(c.env, key, c.req.raw, contentType);
+  if (stored.error) {
+    return c.json({ error: stored.error }, 400);
+  }
+
+  await c.env.DB.prepare(
+    `INSERT INTO studio_settings (id, gcash_qr_key, updated_at)
+     VALUES ('default', ?, datetime('now'))
+     ON CONFLICT(id) DO UPDATE SET gcash_qr_key = excluded.gcash_qr_key, updated_at = datetime('now')`,
+  )
+    .bind(key)
+    .run();
+
+  const updated = await getStudioConfig(c.env.DB);
+  return c.json({ ok: true, key, studioConfig: updated });
+});
+
+app.post('/api/admin/reset-demo-data', async (c) => {
+  const session = c.get('session');
+  if (!session) return c.json({ error: 'Authentication required.' }, 401);
+  if (session.role !== 'admin') {
+    return c.json({ error: 'Admin Studio privileges required.' }, 403);
+  }
+
+  await c.env.DB.batch([
     c.env.DB.prepare(
-      'SELECT * FROM shop_products WHERE is_live = 1 ORDER BY created_at DESC',
+      `DELETE FROM order_messages
+       WHERE order_id IN ('ord_0241','ord_0243','ord_0238','ord_0235','ord_0229','ord_0244','ord_0239')`,
     ),
     c.env.DB.prepare(
-      'SELECT * FROM saved_designs WHERE user_id = ? ORDER BY created_at DESC',
-    ).bind(userId),
-    c.env.DB.prepare('SELECT * FROM orders ORDER BY updated_at DESC'),
-    c.env.DB.prepare('SELECT * FROM order_messages ORDER BY created_at ASC'),
+      `DELETE FROM orders
+       WHERE id IN ('ord_0241','ord_0243','ord_0238','ord_0235','ord_0229','ord_0244','ord_0239')`,
+    ),
+    c.env.DB.prepare(
+      `DELETE FROM saved_designs
+       WHERE id IN ('des_wave','des_campus_tee','des_keycap','des_sensor','des_rover_blend')`,
+    ),
+    c.env.DB.prepare(
+      `DELETE FROM users
+       WHERE id IN ('usr_michael','usr_carla','usr_joshua') AND role != 'admin'`,
+    ),
   ]);
 
   return c.json({
-    user: session
-      ? {
-          id: session.sub,
-          full_name: session.fullName,
-          email: session.email,
-          role: session.role,
-          customer_tag: session.customerTag,
-        }
-      : null,
+    ok: true,
+    message:
+      'Sample demo accounts, designs, and orders cleared. Your Admin account, shop catalog, and studio settings were preserved.',
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Single-Call Bootstrap Hydration (Role-Scoped: Guest gets Public Catalog Only)
+// ---------------------------------------------------------------------------
+app.get('/api/bootstrap', async (c) => {
+  const session = c.get('session');
+
+  const [shopRes, studioConfig] = await Promise.all([
+    c.env.DB.prepare(
+      'SELECT * FROM shop_products WHERE is_live = 1 ORDER BY created_at DESC',
+    ).all(),
+    getStudioConfig(c.env.DB),
+  ]);
+
+  // Unauthenticated / Guest sessions receive only the public Ready-Made Shop catalog & studio info.
+  if (!session) {
+    return c.json({
+      user: null,
+      studioConfig,
+      shopProducts: shopRes.results,
+      designs: [],
+      orders: [],
+      messages: [],
+    });
+  }
+
+  const isAdmin = session.role === 'admin';
+  const [designsRes, ordersRes, messagesRes] = isAdmin
+    ? await c.env.DB.batch([
+        c.env.DB.prepare(
+          'SELECT * FROM saved_designs WHERE user_id = ? ORDER BY created_at DESC',
+        ).bind(session.sub),
+        c.env.DB.prepare('SELECT * FROM orders ORDER BY updated_at DESC'),
+        c.env.DB.prepare('SELECT * FROM order_messages ORDER BY created_at ASC'),
+      ])
+    : await c.env.DB.batch([
+        c.env.DB.prepare(
+          'SELECT * FROM saved_designs WHERE user_id = ? ORDER BY created_at DESC',
+        ).bind(session.sub),
+        c.env.DB.prepare(
+          'SELECT * FROM orders WHERE user_id = ? ORDER BY updated_at DESC',
+        ).bind(session.sub),
+        c.env.DB.prepare(
+          `SELECT * FROM order_messages
+           WHERE order_id IN (SELECT id FROM orders WHERE user_id = ?)
+           ORDER BY created_at ASC`,
+        ).bind(session.sub),
+      ]);
+
+  return c.json({
+    user: {
+      id: session.sub,
+      full_name: session.fullName,
+      email: session.email,
+      role: session.role,
+      customer_tag: session.customerTag,
+    },
+    studioConfig,
     shopProducts: shopRes.results,
     designs: designsRes.results,
     orders: ordersRes.results,
@@ -285,6 +584,9 @@ app.get('/api/shop/products', async (c) => {
 
 app.post('/api/shop/checkout', async (c) => {
   const session = c.get('session');
+  if (!session) {
+    return c.json({ error: 'Please sign in to place an order.' }, 401);
+  }
   const body = await c.req.json<{
     items?: Array<{ productId: string; quantity: number }>;
     customerName?: string;
@@ -373,6 +675,11 @@ app.post('/api/shop/checkout', async (c) => {
 });
 
 app.post('/api/admin/shop/products', async (c) => {
+  const session = c.get('session');
+  if (!session) return c.json({ error: 'Authentication required.' }, 401);
+  if (session.role !== 'admin') {
+    return c.json({ error: 'Admin Studio privileges required.' }, 403);
+  }
   const body = await c.req.json<{
     title?: string;
     serviceType?: string;
@@ -427,17 +734,18 @@ app.post('/api/admin/shop/products', async (c) => {
 // ---------------------------------------------------------------------------
 app.get('/api/designs', async (c) => {
   const session = c.get('session');
-  const userId = session?.sub ?? c.req.query('userId') ?? 'usr_michael';
+  if (!session) return c.json({ error: 'Authentication required.' }, 401);
   const result = await c.env.DB.prepare(
     'SELECT * FROM saved_designs WHERE user_id = ? ORDER BY created_at DESC',
   )
-    .bind(userId)
+    .bind(session.sub)
     .all();
   return c.json({ items: result.results });
 });
 
 app.post('/api/designs', async (c) => {
   const session = c.get('session');
+  if (!session) return c.json({ error: 'Authentication required.' }, 401);
   const body = await c.req.json<{
     userId?: string;
     title?: string;
@@ -528,21 +836,28 @@ app.post('/api/designs', async (c) => {
 });
 
 app.put('/api/designs/:id/file', async (c) => {
+  const session = c.get('session');
+  if (!session) return c.json({ error: 'Authentication required.' }, 401);
   const id = c.req.param('id');
+  const designRow = await c.env.DB.prepare(
+    'SELECT user_id FROM saved_designs WHERE id = ?',
+  )
+    .bind(id)
+    .first<{ user_id: string }>();
+  if (!designRow) return c.json({ error: 'Design not found.' }, 404);
+  if (session.role !== 'admin' && designRow.user_id !== session.sub) {
+    return c.json({ error: 'Access denied.' }, 403);
+  }
   const contentType =
     c.req.header('content-type') ?? 'application/octet-stream';
   const rawName = c.req.header('x-file-name') ?? 'upload.bin';
   const safeName = rawName.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 80);
   const key = `designs/${id}/${crypto.randomUUID().slice(0, 8)}-${safeName}`;
 
-  if (!c.req.raw.body) {
-    return c.json({ error: 'File stream body is required.' }, 400);
+  const stored = await storeBinaryFile(c.env, key, c.req.raw, contentType);
+  if (stored.error) {
+    return c.json({ error: stored.error }, 400);
   }
-
-  // Stream request body directly into R2 without buffering in Worker memory
-  await c.env.DESIGN_BUCKET.put(key, c.req.raw.body, {
-    httpMetadata: { contentType },
-  });
 
   await c.env.DB.prepare(
     'UPDATE saved_designs SET r2_object_key = ? WHERE id = ?',
@@ -550,30 +865,36 @@ app.put('/api/designs/:id/file', async (c) => {
     .bind(key, id)
     .run();
 
-  return c.json({ ok: true, key, fileUrl: `/api/files/${key}` });
+  return c.json({
+    ok: true,
+    key,
+    storage: stored.storage,
+    fileUrl: `/api/files/${key}`,
+  });
 });
 
 app.get('/api/files/:key{.+}', async (c) => {
   const key = c.req.param('key');
-  const object = await c.env.DESIGN_BUCKET.get(key);
-  if (!object) {
+  const file = await readBinaryFile(c.env, key);
+  if (!file) {
     return c.json({ error: 'File not found.' }, 404);
   }
 
   const headers = new Headers();
-  object.writeHttpMetadata(headers);
-  headers.set('etag', object.httpEtag);
+  headers.set('content-type', file.contentType);
+  if (file.etag) headers.set('etag', file.etag);
   headers.set('cache-control', 'public, max-age=3600');
   headers.set('access-control-allow-origin', '*');
-  return new Response(object.body, { headers });
+  return new Response(file.body, { headers });
 });
 
 // ---------------------------------------------------------------------------
 // Orders, Quote Requests & Admin Workflow Stages
 // ---------------------------------------------------------------------------
 app.get('/api/orders', async (c) => {
+  const session = c.get('session');
+  if (!session) return c.json({ error: 'Authentication required.' }, 401);
   const status = c.req.query('status');
-  const userId = c.req.query('userId');
 
   const clauses: string[] = [];
   const binds: unknown[] = [];
@@ -582,9 +903,9 @@ app.get('/api/orders', async (c) => {
     clauses.push('status = ?');
     binds.push(status);
   }
-  if (userId) {
+  if (session.role !== 'admin') {
     clauses.push('user_id = ?');
-    binds.push(userId);
+    binds.push(session.sub);
   }
 
   const where = clauses.length > 0 ? `WHERE ${clauses.join(' AND ')}` : '';
@@ -599,6 +920,7 @@ app.get('/api/orders', async (c) => {
 
 app.post('/api/orders', async (c) => {
   const session = c.get('session');
+  if (!session) return c.json({ error: 'Authentication required.' }, 401);
   const body = await c.req.json<{
     userId?: string;
     customerName?: string;
@@ -706,24 +1028,29 @@ app.post('/api/orders', async (c) => {
 
 // Stream customer .blend source, studio 3D revision (.stl/.obj), or final 3D model into R2
 app.put('/api/orders/:id/files/:kind', async (c) => {
+  const session = c.get('session');
+  if (!session) return c.json({ error: 'Authentication required.' }, 401);
   const orderId = c.req.param('id');
   const kind = c.req.param('kind');
   if (kind !== 'source' && kind !== 'revision' && kind !== 'final') {
     return c.json({ error: 'Invalid file kind. Expected source, revision, or final.' }, 400);
   }
-  if (!c.req.raw.body) {
-    return c.json({ error: 'File stream body is required.' }, 400);
+  if ((kind === 'revision' || kind === 'final') && session.role !== 'admin') {
+    return c.json({ error: 'Admin Studio privileges required.' }, 403);
   }
-
+  const access = await checkOrderAccess(c.env.DB, orderId, session);
+  if (access === 'not_found') return c.json({ error: 'Order not found.' }, 404);
+  if (access === 'forbidden') return c.json({ error: 'Access denied.' }, 403);
   const contentType =
     c.req.header('content-type') ?? 'application/octet-stream';
   const rawName = c.req.header('x-file-name') ?? `${kind}.bin`;
   const safeName = rawName.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 90);
   const key = `orders/${orderId}/${kind}/${crypto.randomUUID().slice(0, 8)}-${safeName}`;
 
-  await c.env.DESIGN_BUCKET.put(key, c.req.raw.body, {
-    httpMetadata: { contentType },
-  });
+  const stored = await storeBinaryFile(c.env, key, c.req.raw, contentType);
+  if (stored.error) {
+    return c.json({ error: stored.error }, 400);
+  }
 
   if (kind === 'source') {
     await c.env.DB.prepare(
@@ -757,7 +1084,11 @@ app.put('/api/orders/:id/files/:kind', async (c) => {
 
 app.post('/api/orders/:id/agreement', async (c) => {
   const session = c.get('session');
+  if (!session) return c.json({ error: 'Authentication required.' }, 401);
   const orderId = c.req.param('id');
+  const access = await checkOrderAccess(c.env.DB, orderId, session);
+  if (access === 'not_found') return c.json({ error: 'Order not found.' }, 404);
+  if (access === 'forbidden') return c.json({ error: 'Access denied.' }, 403);
   const body = await c.req.json<{ note?: string; revisionNumber?: number }>();
   const rev = typeof body.revisionNumber === 'number' ? body.revisionNumber : 1;
 
@@ -795,6 +1126,11 @@ app.post('/api/orders/:id/agreement', async (c) => {
 });
 
 app.post('/api/orders/:id/deliver-model', async (c) => {
+  const session = c.get('session');
+  if (!session) return c.json({ error: 'Authentication required.' }, 401);
+  if (session.role !== 'admin') {
+    return c.json({ error: 'Admin Studio privileges required.' }, 403);
+  }
   const orderId = c.req.param('id');
   const body = await c.req.json<{
     fileName?: string;
@@ -839,6 +1175,11 @@ app.post('/api/orders/:id/deliver-model', async (c) => {
 });
 
 app.patch('/api/orders/:id/status', async (c) => {
+  const session = c.get('session');
+  if (!session) return c.json({ error: 'Authentication required.' }, 401);
+  if (session.role !== 'admin') {
+    return c.json({ error: 'Admin Studio privileges required.' }, 403);
+  }
   const id = c.req.param('id');
   const body = await c.req.json<{
     status?: string;
@@ -916,7 +1257,12 @@ app.patch('/api/orders/:id/status', async (c) => {
 // Order Chat Messages & Proof Approvals
 // ---------------------------------------------------------------------------
 app.get('/api/orders/:id/messages', async (c) => {
+  const session = c.get('session');
+  if (!session) return c.json({ error: 'Authentication required.' }, 401);
   const id = c.req.param('id');
+  const access = await checkOrderAccess(c.env.DB, id, session);
+  if (access === 'not_found') return c.json({ error: 'Order not found.' }, 404);
+  if (access === 'forbidden') return c.json({ error: 'Access denied.' }, 403);
   const result = await c.env.DB.prepare(
     'SELECT * FROM order_messages WHERE order_id = ? ORDER BY created_at ASC',
   )
@@ -927,7 +1273,11 @@ app.get('/api/orders/:id/messages', async (c) => {
 
 app.post('/api/orders/:id/messages', async (c) => {
   const session = c.get('session');
+  if (!session) return c.json({ error: 'Authentication required.' }, 401);
   const orderId = c.req.param('id');
+  const access = await checkOrderAccess(c.env.DB, orderId, session);
+  if (access === 'not_found') return c.json({ error: 'Order not found.' }, 404);
+  if (access === 'forbidden') return c.json({ error: 'Access denied.' }, 403);
   const body = await c.req.json<{
     senderRole?: 'customer' | 'studio';
     senderName?: string;
@@ -939,10 +1289,10 @@ app.post('/api/orders/:id/messages', async (c) => {
   }
 
   const id = `msg_${crypto.randomUUID().slice(0, 8)}`;
-  const senderRole = body.senderRole === 'studio' ? 'studio' : 'customer';
+  // Derive senderRole strictly from verified session role (prevents spoofing studio messages)
+  const senderRole = session.role === 'admin' ? 'studio' : 'customer';
   const senderName =
-    body.senderName?.trim() ||
-    (senderRole === 'studio' ? 'MMR Printing' : session?.fullName ?? 'Michael A.');
+    senderRole === 'studio' ? 'MMR Printing' : session.fullName;
 
   await c.env.DB.prepare(
     `INSERT INTO order_messages (id, order_id, sender_role, sender_name, body)
@@ -960,7 +1310,12 @@ app.post('/api/orders/:id/messages', async (c) => {
 });
 
 app.post('/api/orders/:id/approve-proof', async (c) => {
+  const session = c.get('session');
+  if (!session) return c.json({ error: 'Authentication required.' }, 401);
   const orderId = c.req.param('id');
+  const access = await checkOrderAccess(c.env.DB, orderId, session);
+  if (access === 'not_found') return c.json({ error: 'Order not found.' }, 404);
+  if (access === 'forbidden') return c.json({ error: 'Access denied.' }, 403);
 
   await c.env.DB.batch([
     c.env.DB.prepare(

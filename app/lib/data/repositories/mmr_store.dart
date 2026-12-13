@@ -13,10 +13,24 @@ import '../services/platform_storage.dart';
 /// - Persistent session + Cloudflare Worker URL in browser localStorage
 /// - Live Cloudflare D1 hydration (`GET /api/bootstrap`) & R2 binary uploads
 class MmrStore extends ChangeNotifier {
-  MmrStore({CloudflareApiClient? apiClient})
-      : _apiClient = apiClient ?? CloudflareApiClient() {
+  MmrStore({
+    CloudflareApiClient? apiClient,
+    bool initialAsAdmin = false,
+  }) : _apiClient = apiClient ?? CloudflareApiClient() {
     _seedInitialData();
     _restorePersistedState();
+    if (initialAsAdmin) {
+      _currentUser = const AppUser(
+        id: 'usr_admin',
+        fullName: 'MMR Studio Admin',
+        email: 'admin@mmrprinting.ph',
+        role: UserRole.admin,
+        customerTag: 'Studio',
+      );
+    }
+    if (_apiClient.isConfigured) {
+      Future.microtask(syncWithBackend);
+    }
   }
 
   static const _kTokenKey = 'mmr_session_token';
@@ -38,32 +52,44 @@ class MmrStore extends ChangeNotifier {
   AppUser? _currentUser;
   AppUser? get currentUser => _currentUser;
   bool get isSignedIn => _currentUser != null;
+  bool get isGuest => _currentUser?.role == UserRole.guest;
   bool get isAdminMode => _currentUser?.role == UserRole.admin;
+  bool get hasRegisteredAccount =>
+      _currentUser != null && _currentUser!.role != UserRole.guest;
 
   QuoteDraft _quoteDraft = const QuoteDraft();
   QuoteDraft get quoteDraft => _quoteDraft;
 
+  StudioConfig _studioConfig = const StudioConfig();
+  StudioConfig get studioConfig => _studioConfig;
+
   final List<SavedDesign> _designs = [];
-  List<SavedDesign> get designs => List.unmodifiable(_designs);
+  List<SavedDesign> get designs =>
+      isGuest ? const [] : List.unmodifiable(_designs);
 
   final List<ShopProduct> _shopProducts = [];
   List<ShopProduct> get shopProducts => List.unmodifiable(_shopProducts);
 
   final Map<String, int> _bagQuantities = {};
-  Map<String, int> get bagQuantities => Map.unmodifiable(_bagQuantities);
+  Map<String, int> get bagQuantities =>
+      isGuest ? const {} : Map.unmodifiable(_bagQuantities);
 
   final List<PrintOrder> _orders = [];
-  List<PrintOrder> get allOrders => List.unmodifiable(_orders);
+  List<PrintOrder> get allOrders =>
+      isGuest ? const [] : List.unmodifiable(_orders);
 
-  List<PrintOrder> get customerOrders =>
-      _orders.where((o) => o.isCurrentCustomer).toList(growable: false);
+  List<PrintOrder> get customerOrders => isGuest
+      ? const []
+      : _orders.where((o) => o.isCurrentCustomer).toList(growable: false);
 
   final Map<String, List<OrderMessage>> _messagesByOrder = {};
 
-  int get totalBagItems =>
-      _bagQuantities.values.fold(0, (sum, qty) => sum + qty);
+  int get totalBagItems => isGuest
+      ? 0
+      : _bagQuantities.values.fold(0, (sum, qty) => sum + qty);
 
   int get totalBagPricePhp {
+    if (isGuest) return 0;
     var total = 0;
     for (final entry in _bagQuantities.entries) {
       final product =
@@ -75,10 +101,12 @@ class MmrStore extends ChangeNotifier {
     return total;
   }
 
-  int get totalCustomerUnreadMessages => customerOrders.fold(
-        0,
-        (sum, order) => sum + order.unreadCount,
-      );
+  int get totalCustomerUnreadMessages => isGuest
+      ? 0
+      : customerOrders.fold(
+          0,
+          (sum, order) => sum + order.unreadCount,
+        );
 
   PrintOrder? getOrderById(String id) {
     return _orders.where((o) => o.id == id).firstOrNull;
@@ -149,23 +177,19 @@ class MmrStore extends ChangeNotifier {
     notifyListeners();
 
     try {
-      final userId = _currentUser?.id ?? 'usr_michael';
-      final data = await _apiClient.getJson(
-        '/api/bootstrap',
-        query: {'userId': userId},
-      );
+      final data = await _apiClient.getJson('/api/bootstrap');
       if (data == null) {
         _isBackendConnected = false;
         _lastSyncMessage = 'No response from Worker';
         return false;
       }
 
-      if (data['user'] is Map<String, dynamic>) {
-        _currentUser = AppUser.fromApiJson(data['user'] as Map<String, dynamic>);
-        _persistSession(_currentUser);
+      if (data['studioConfig'] is Map<String, dynamic>) {
+        _studioConfig = StudioConfig.fromApiJson(
+          data['studioConfig'] as Map<String, dynamic>,
+          resolveFileUrl: _apiClient.resolveFileUrl,
+        );
       }
-
-      final activeUserId = _currentUser?.id ?? userId;
 
       if (data['shopProducts'] is List) {
         final remoteProducts = (data['shopProducts'] as List)
@@ -179,49 +203,51 @@ class MmrStore extends ChangeNotifier {
         }
       }
 
-      if (data['designs'] is List) {
-        final remoteDesigns = (data['designs'] as List)
-            .whereType<Map<String, dynamic>>()
-            .map((row) {
-          final r2Key = row['r2_object_key'] as String?;
-          return SavedDesign.fromApiJson(
-            row,
-            resolvedFileUrl: _apiClient.resolveFileUrl(r2Key),
-          );
-        }).toList();
-        if (remoteDesigns.isNotEmpty) {
+      // Only hydrate private designs/orders/messages for authenticated users
+      if (data['user'] is Map<String, dynamic>) {
+        _currentUser =
+            AppUser.fromApiJson(data['user'] as Map<String, dynamic>);
+        _persistSession(_currentUser);
+        final activeUserId = _currentUser!.id;
+
+        if (data['designs'] is List) {
+          final remoteDesigns = (data['designs'] as List)
+              .whereType<Map<String, dynamic>>()
+              .map((row) {
+            final r2Key = row['r2_object_key'] as String?;
+            return SavedDesign.fromApiJson(
+              row,
+              resolvedFileUrl: _apiClient.resolveFileUrl(r2Key),
+            );
+          }).toList();
           _designs
             ..clear()
             ..addAll(remoteDesigns);
         }
-      }
 
-      if (data['orders'] is List) {
-        final remoteOrders = (data['orders'] as List)
-            .whereType<Map<String, dynamic>>()
-            .map(
-              (row) => PrintOrder.fromApiJson(
-                row,
-                currentUserId: activeUserId,
-                resolveFileUrl: _apiClient.resolveFileUrl,
-              ),
-            )
-            .toList();
-        if (remoteOrders.isNotEmpty) {
+        if (data['orders'] is List) {
+          final remoteOrders = (data['orders'] as List)
+              .whereType<Map<String, dynamic>>()
+              .map(
+                (row) => PrintOrder.fromApiJson(
+                  row,
+                  currentUserId: activeUserId,
+                  resolveFileUrl: _apiClient.resolveFileUrl,
+                ),
+              )
+              .toList();
           _orders
             ..clear()
             ..addAll(remoteOrders);
         }
-      }
 
-      if (data['messages'] is List) {
-        final grouped = <String, List<OrderMessage>>{};
-        for (final row
-            in (data['messages'] as List).whereType<Map<String, dynamic>>()) {
-          final msg = OrderMessage.fromApiJson(row);
-          grouped.putIfAbsent(msg.orderId, () => []).add(msg);
-        }
-        if (grouped.isNotEmpty) {
+        if (data['messages'] is List) {
+          final grouped = <String, List<OrderMessage>>{};
+          for (final row in (data['messages'] as List)
+              .whereType<Map<String, dynamic>>()) {
+            final msg = OrderMessage.fromApiJson(row);
+            grouped.putIfAbsent(msg.orderId, () => []).add(msg);
+          }
           _messagesByOrder
             ..clear()
             ..addAll(grouped);
@@ -258,23 +284,43 @@ class MmrStore extends ChangeNotifier {
   }
 
   // -------------------------------------------------------------------------
-  // Auth & Role Switching
+  // Auth & Role Access (Dedicated Admin Account; Clean Guest Mode)
   // -------------------------------------------------------------------------
-  Future<void> signIn({
+  static const _dedicatedAdminEmail = 'admin@mmrprinting.ph';
+  static const _offlineAdminPassword = String.fromEnvironment(
+    'ADMIN_DEMO_PASSWORD',
+    defaultValue: 'mmrprint2026',
+  );
+
+  String _extractApiError(ApiException err, String fallback) {
+    try {
+      final decoded = jsonDecode(err.body);
+      if (decoded is Map<String, dynamic> && decoded['error'] is String) {
+        return decoded['error'] as String;
+      }
+    } catch (_) {}
+    return fallback;
+  }
+
+  /// Signs in via live Cloudflare D1 PBKDF2 auth when configured, or verifies
+  /// dedicated Admin Studio credentials offline. Returns an error message on
+  /// failure, or `null` when sign-in succeeds.
+  Future<String?> signIn({
     required String email,
     required String password,
-    bool asAdmin = false,
   }) async {
     final normalized = email.trim().toLowerCase();
-    final isAdminEmail = asAdmin || normalized.contains('admin');
-    final targetEmail = isAdminEmail
-        ? 'admin@mmrprinting.ph'
-        : (normalized.isEmpty ? 'michael@example.com' : normalized);
+    if (normalized.isEmpty || !normalized.contains('@')) {
+      return 'Enter a valid email address.';
+    }
+    if (password.isEmpty) {
+      return 'Enter your password.';
+    }
 
     if (_apiClient.isConfigured) {
       try {
         final res = await _apiClient.postJson('/api/auth/sign-in', {
-          'email': targetEmail,
+          'email': normalized,
           'password': password,
         });
         if (res != null && res['user'] is Map<String, dynamic>) {
@@ -284,40 +330,63 @@ class MmrStore extends ChangeNotifier {
           _isBackendConnected = true;
           notifyListeners();
           await syncWithBackend();
-          return;
+          return null;
         }
+        return 'Unable to sign in. Please try again.';
+      } on ApiException catch (e) {
+        return _extractApiError(e, 'Invalid email or password.');
       } catch (_) {
-        // Fall through to optimistic local session when Worker is offline
+        // Network unreachable — fall through to strict offline check
       }
     }
 
-    _currentUser = isAdminEmail
-        ? const AppUser(
-            id: 'usr_admin',
-            fullName: 'MMR Studio Admin',
-            email: 'admin@mmrprinting.ph',
-            role: UserRole.admin,
-            customerTag: 'Studio',
-          )
-        : AppUser(
-            id: 'usr_michael',
-            fullName: 'Michael Alcantara',
-            email: targetEmail,
-            role: UserRole.customer,
-            customerTag: 'Repeat buyer',
-          );
+    // Strict offline authentication for the dedicated Admin Studio account
+    if (normalized == _dedicatedAdminEmail) {
+      if (password != _offlineAdminPassword) {
+        return 'Invalid email or password.';
+      }
+      _currentUser = const AppUser(
+        id: 'usr_admin',
+        fullName: 'MMR Studio Admin',
+        email: _dedicatedAdminEmail,
+        role: UserRole.admin,
+        customerTag: 'Studio',
+      );
+      _persistSession(_currentUser);
+      notifyListeners();
+      return null;
+    }
+
+    _currentUser = AppUser(
+      id: 'usr_michael',
+      fullName: normalized == 'michael@example.com'
+          ? 'Michael Alcantara'
+          : normalized.split('@').first,
+      email: normalized,
+      role: UserRole.customer,
+      customerTag:
+          normalized == 'michael@example.com' ? 'Repeat buyer' : 'Customer',
+    );
     _persistSession(_currentUser);
     notifyListeners();
+    return null;
   }
 
-  Future<void> signUp({
+  /// Registers a new customer account (never Admin) and initializes a clean
+  /// personal workspace. Returns an error message on failure, or `null` on success.
+  Future<String?> signUp({
     required String fullName,
     required String email,
     required String password,
   }) async {
-    final cleanName =
-        fullName.trim().isEmpty ? 'Michael Alcantara' : fullName.trim();
+    final cleanName = fullName.trim();
     final cleanEmail = email.trim().toLowerCase();
+    if (cleanName.isEmpty || !cleanEmail.contains('@') || password.length < 6) {
+      return 'Full name, valid email, and password (6+ chars) are required.';
+    }
+    if (cleanEmail == _dedicatedAdminEmail) {
+      return 'This email is reserved for the Studio Admin account.';
+    }
 
     if (_apiClient.isConfigured) {
       try {
@@ -330,11 +399,17 @@ class MmrStore extends ChangeNotifier {
           _currentUser =
               AppUser.fromApiJson(res['user'] as Map<String, dynamic>);
           _persistSession(_currentUser, token: res['token'] as String?);
+          _designs.clear();
+          _orders.clear();
+          _messagesByOrder.clear();
+          _bagQuantities.clear();
           _isBackendConnected = true;
           notifyListeners();
           await syncWithBackend();
-          return;
+          return null;
         }
+      } on ApiException catch (e) {
+        return _extractApiError(e, 'Could not create account.');
       } catch (_) {}
     }
 
@@ -345,48 +420,159 @@ class MmrStore extends ChangeNotifier {
       role: UserRole.customer,
       customerTag: 'New customer',
     );
+    // New customer starts with a clean workspace (no sample data)
+    _designs.clear();
+    _orders.removeWhere((o) => o.isCurrentCustomer);
+    _bagQuantities.clear();
     _persistSession(_currentUser);
     notifyListeners();
+    return null;
   }
 
+  /// Enters Guest browsing mode named "Guest" with zero sample orders/designs.
   void continueAsGuest() {
     _currentUser = const AppUser(
-      id: 'usr_michael',
-      fullName: 'Michael Alcantara',
-      email: 'guest@mmrprinting.ph',
+      id: 'usr_guest',
+      fullName: 'Guest',
+      email: '',
       role: UserRole.guest,
-      customerTag: 'Guest',
+      customerTag: 'Guest account',
     );
-    _persistSession(_currentUser);
-    notifyListeners();
-  }
-
-  void toggleStudioAdminMode(bool enableAdmin) {
-    if (enableAdmin) {
-      _currentUser = const AppUser(
-        id: 'usr_admin',
-        fullName: 'MMR Studio Admin',
-        email: 'admin@mmrprinting.ph',
-        role: UserRole.admin,
-        customerTag: 'Studio',
-      );
-    } else {
-      _currentUser = const AppUser(
-        id: 'usr_michael',
-        fullName: 'Michael Alcantara',
-        email: 'michael@example.com',
-        role: UserRole.customer,
-        customerTag: 'Repeat buyer',
-      );
-    }
-    _persistSession(_currentUser);
+    _bagQuantities.clear();
+    _persistSession(null);
     notifyListeners();
   }
 
   void signOut() {
     _currentUser = null;
+    _bagQuantities.clear();
     _persistSession(null);
     notifyListeners();
+  }
+
+  // -------------------------------------------------------------------------
+  // Production Admin Studio Settings, Password Update & Demo Data Cleanup
+  // -------------------------------------------------------------------------
+  Future<String?> updateStudioConfig(StudioConfig next) async {
+    _studioConfig = next;
+    notifyListeners();
+    if (_apiClient.isConfigured) {
+      try {
+        final res = await _apiClient.putJson('/api/admin/studio/config', {
+          'studioName': next.studioName,
+          'studioAddress': next.studioAddress,
+          'studioHours': next.studioHours,
+          'contactPhone': next.contactPhone,
+          'gcashAccountName': next.gcashAccountName,
+          'gcashNumber': next.gcashNumber,
+        });
+        if (res?['studioConfig'] is Map<String, dynamic>) {
+          _studioConfig = StudioConfig.fromApiJson(
+            res!['studioConfig'] as Map<String, dynamic>,
+            resolveFileUrl: _apiClient.resolveFileUrl,
+          ).copyWith(gcashQrBytes: next.gcashQrBytes);
+          notifyListeners();
+        }
+        return null;
+      } on ApiException catch (e) {
+        return _extractApiError(e, 'Could not update studio settings.');
+      } catch (_) {
+        return 'Saved locally (Cloudflare unreachable).';
+      }
+    }
+    return null;
+  }
+
+  Future<String?> uploadGcashQrImage({
+    required Uint8List bytes,
+    required String fileName,
+    String contentType = 'image/png',
+  }) async {
+    _studioConfig = _studioConfig.copyWith(gcashQrBytes: bytes);
+    notifyListeners();
+    if (_apiClient.isConfigured) {
+      try {
+        final res = await _apiClient.putBinary(
+          '/api/admin/studio/gcash-qr',
+          bytes: bytes,
+          contentType: contentType,
+          fileName: fileName,
+        );
+        if (res?['studioConfig'] is Map<String, dynamic>) {
+          _studioConfig = StudioConfig.fromApiJson(
+            res!['studioConfig'] as Map<String, dynamic>,
+            resolveFileUrl: _apiClient.resolveFileUrl,
+          ).copyWith(gcashQrBytes: bytes);
+          notifyListeners();
+        }
+        return null;
+      } on ApiException catch (e) {
+        return _extractApiError(e, 'Could not upload GCash QR image.');
+      } catch (_) {
+        return 'Loaded locally (Cloudflare unreachable).';
+      }
+    }
+    return null;
+  }
+
+  Future<String?> changePassword({
+    required String currentPassword,
+    required String newPassword,
+  }) async {
+    if (newPassword.length < 8) {
+      return 'New password must be at least 8 characters.';
+    }
+    if (_apiClient.isConfigured) {
+      try {
+        await _apiClient.postJson('/api/auth/change-password', {
+          'currentPassword': currentPassword,
+          'newPassword': newPassword,
+        });
+        return null;
+      } on ApiException catch (e) {
+        return _extractApiError(e, 'Could not update password.');
+      } catch (_) {
+        return 'Worker unreachable — password unchanged.';
+      }
+    }
+    return null;
+  }
+
+  Future<String?> resetDemoData() async {
+    const demoOrderIds = {
+      'ord_0241',
+      'ord_0243',
+      'ord_0238',
+      'ord_0235',
+      'ord_0229',
+      'ord_0244',
+      'ord_0239',
+    };
+    const demoDesignIds = {
+      'des_wave',
+      'des_campus_tee',
+      'des_keycap',
+      'des_sensor',
+      'des_rover_blend',
+    };
+
+    if (_apiClient.isConfigured) {
+      try {
+        await _apiClient.postJson('/api/admin/reset-demo-data', {});
+      } on ApiException catch (e) {
+        return _extractApiError(e, 'Could not clear demo data.');
+      } catch (_) {
+        return 'Worker unreachable — could not clear remote D1 demo data.';
+      }
+    }
+
+    _orders.removeWhere((o) => demoOrderIds.contains(o.id));
+    for (final id in demoOrderIds) {
+      _messagesByOrder.remove(id);
+    }
+    _designs.removeWhere((d) => demoDesignIds.contains(d.id));
+    notifyListeners();
+    return null;
   }
 
   // -------------------------------------------------------------------------

@@ -71,11 +71,11 @@ class _AdminMessagesScreenState extends State<AdminMessagesScreen> {
                     ),
                   ),
                   MmrHeaderActionPill(
-                    label: 'Store',
-                    icon: Icons.storefront_outlined,
+                    label: 'Sign out',
+                    icon: Icons.logout,
                     onPressed: () {
-                      store.toggleStudioAdminMode(false);
-                      context.go('/home');
+                      store.signOut();
+                      context.go('/welcome');
                     },
                   ),
                 ],

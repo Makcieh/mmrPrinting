@@ -10,21 +10,32 @@
     }
   },
   "vars": {
-    "APP_ENV": "development",
+    "APP_ENV": "production",
     "STUDIO_LOCATION": "Apokon, Tagum City"
+  },
+  "assets": {
+    "directory": "../app/build/web",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": [
+      "/api/*"
+    ]
   },
   "d1_databases": [
     {
       "binding": "DB",
       "database_name": "mmr_printing_db",
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      "database_id": "eeb03c21-daac-4219-a8a3-547a4c31f4cb",
       "migrations_dir": "migrations"
     }
-  ],
-  "r2_buckets": [
-    {
-      "binding": "DESIGN_BUCKET",
-      "bucket_name": "mmr-printing-designs"
-    }
   ]
+  // Once you enable R2 in the Cloudflare Dashboard and run `npx wrangler r2 bucket create mmr-printing-designs`,
+  // uncomment this block to automatically upgrade file storage from D1 fallback to R2 streaming (up to 50 MB):
+  // ,
+  // "r2_buckets": [
+  //   {
+  //     "binding": "DESIGN_BUCKET",
+  //     "bucket_name": "mmr-printing-designs"
+  //   }
+  // ]
 }

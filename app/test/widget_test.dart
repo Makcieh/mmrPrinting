@@ -14,29 +14,40 @@ void main() {
     expect(find.text('Custom prints made in Tagum'), findsOneWidget);
   });
 
-  testWidgets('Welcome -> Guest -> Home -> Ready-Made Shop flow works',
+  testWidgets(
+      'Welcome -> Guest has zero sample data, no Admin Studio, and prompts sign-up on actions',
       (WidgetTester tester) async {
     await tester.pumpWidget(const MmrPrintingApp());
     await tester.pumpAndSettle();
 
     expect(find.text('Custom prints made in Tagum'), findsOneWidget);
+    expect(find.text('Admin Studio'), findsNothing);
+    expect(find.text('Open Admin Studio'), findsNothing);
+
     await tester.ensureVisible(find.text('Continue as Guest'));
     await tester.tap(find.text('Continue as Guest'));
     await tester.pumpAndSettle();
 
     expect(find.text('What will you print today?'), findsOneWidget);
-    expect(find.text('Campus tee'), findsOneWidget);
+    expect(find.text('Browsing as Guest'), findsOneWidget);
+    // Guest sees zero sample customer orders
+    expect(find.text('Campus tee'), findsNothing);
 
-    await tester.scrollUntilVisible(
-      find.text('Browse all'),
-      200,
-      scrollable: find.byType(Scrollable).first,
-    );
+    await tester.ensureVisible(find.text('Browse all'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Browse all'));
     await tester.pumpAndSettle();
 
     expect(find.text('Ready-made shop'), findsOneWidget);
     expect(find.text('Cyber Ronin Tee'), findsOneWidget);
+
+    // Attempting to add to bag as Guest prompts sign-up
+    await tester.ensureVisible(find.text('Bag').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Bag').first);
+    await tester.pumpAndSettle();
+    expect(find.text('Sign up to order from the shop'), findsOneWidget);
+    expect(find.text('Create free account'), findsOneWidget);
   });
 
   testWidgets('New Print 3-step wizard opens quote confirm dialog and chat',
@@ -73,7 +84,10 @@ void main() {
   testWidgets('Admin Studio orders and workflow stages render cleanly',
       (WidgetTester tester) async {
     await tester.pumpWidget(
-      const MmrPrintingApp(initialLocation: '/admin/orders'),
+      const MmrPrintingApp(
+        initialLocation: '/admin/orders',
+        initialAsAdmin: true,
+      ),
     );
     await tester.pumpAndSettle();
 
@@ -222,22 +236,30 @@ endsolid cube
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
 
-    // 1. Desktop Auth Split Layout
+    // 1. Desktop Auth Split Layout (no Admin Studio shortcut)
     await tester.pumpWidget(const MmrPrintingApp(initialLocation: '/welcome'));
     await tester.pumpAndSettle();
     expect(find.text('Custom prints made in Tagum'), findsOneWidget);
+    expect(find.text('Open Admin Studio'), findsNothing);
 
     await tester.tap(find.text('Continue as Guest'));
     await tester.pumpAndSettle();
 
-    // 2. Desktop Home with persistent 240px VFX Sidebar
+    // 2. Desktop Home with persistent 240px VFX Sidebar as Guest
     expect(find.byType(NavigationBar), findsNothing);
     expect(find.text('WORKSPACE'), findsOneWidget);
-    expect(find.text('Admin Studio'), findsOneWidget);
+    expect(find.text('Admin Studio'), findsNothing);
+    expect(find.text('Guest'), findsWidgets);
+    expect(find.text('Browsing as Guest'), findsOneWidget);
     expect(find.text('What will you print today?'), findsOneWidget);
 
-    // 3. Desktop Ready-Made Shop + Print Bag sidebar
-    await tester.tap(find.text('Ready-made shop').first);
+    // 3. Desktop Ready-Made Shop + Print Bag sidebar (signed-in customer session)
+    await tester.pumpWidget(
+      const MmrPrintingApp(
+        key: ValueKey('desktop_shop_customer'),
+        initialLocation: '/shop',
+      ),
+    );
     await tester.pumpAndSettle();
     expect(find.text('Cyber Ronin Tee'), findsOneWidget);
     await tester.tap(find.text('Bag').first);
@@ -249,6 +271,7 @@ endsolid cube
       const MmrPrintingApp(
         key: ValueKey('desktop_admin_orders'),
         initialLocation: '/admin/orders',
+        initialAsAdmin: true,
       ),
     );
     await tester.pumpAndSettle();
@@ -260,6 +283,7 @@ endsolid cube
       const MmrPrintingApp(
         key: ValueKey('desktop_admin_shop'),
         initialLocation: '/admin/shop',
+        initialAsAdmin: true,
       ),
     );
     await tester.pumpAndSettle();
@@ -361,6 +385,7 @@ f 1 2 3 4
       const MmrPrintingApp(
         key: ValueKey('admin_blender_workbench'),
         initialLocation: '/admin/orders/ord_0243/proof',
+        initialAsAdmin: true,
       ),
     );
     await tester.pumpAndSettle();
@@ -436,5 +461,61 @@ f 1 2 3 4
     await tester.tap(find.text('3D view'));
     await tester.pumpAndSettle();
     expect(find.text('Drag to rotate · Ice Blue PLA'), findsOneWidget);
+  });
+
+  testWidgets(
+      'Admin Studio requires dedicated admin account and blocks unauthenticated /admin access',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(1280, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    // Direct /admin/orders without Admin login redirects cleanly to /sign-in
+    await tester.pumpWidget(
+      const MmrPrintingApp(
+        key: ValueKey('admin_route_guard'),
+        initialLocation: '/admin/orders',
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Admin orders'), findsNothing);
+    expect(find.text('Sign in as Studio Admin'), findsNothing);
+    expect(find.text('Sign in'), findsWidgets);
+
+    // Wrong password for admin account is rejected
+    final fields = find.byType(TextFormField);
+    await tester.enterText(fields.at(0), 'admin@mmrprinting.ph');
+    await tester.enterText(fields.at(1), 'wrongpass');
+    await tester.tap(find.text('Sign in').last);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Invalid email or password.'), findsOneWidget);
+    expect(find.text('Admin orders'), findsNothing);
+
+    // Valid dedicated admin credentials unlock Admin Studio
+    await tester.enterText(fields.at(1), 'mmrprint2026');
+    await tester.tap(find.text('Sign in').last);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Admin orders'), findsOneWidget);
+    expect(find.text('STUDIO OPS'), findsOneWidget);
+
+    // Open Admin Studio Settings sheet (GCash, Apokon info, Password, Demo Reset)
+    await tester.tap(find.text('Studio settings'));
+    await tester.pumpAndSettle();
+    expect(find.text('GCash & Pickup Details'), findsOneWidget);
+    await tester.drag(
+      find.text('GCash & Pickup Details'),
+      const Offset(0, -650),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Admin Account Password'), findsOneWidget);
+    await tester.drag(
+      find.text('Admin Account Password'),
+      const Offset(0, -500),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Production Launch Reset'), findsOneWidget);
   });
 }

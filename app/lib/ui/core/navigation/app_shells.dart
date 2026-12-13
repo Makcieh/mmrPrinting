@@ -1,3 +1,5 @@
+import 'dart:ui';
+
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
@@ -6,7 +8,9 @@ import '../layout/app_breakpoints.dart';
 import '../motion/app_motion_widgets.dart';
 import '../theme/app_tokens.dart';
 import '../widgets/app_cards.dart';
+import '../widgets/app_dialogs.dart';
 import '../widgets/backend_sync_sheet.dart';
+import '../../features/admin/views/admin_studio_settings_sheet.dart';
 
 class _NavItemSpec {
   const _NavItemSpec({
@@ -157,33 +161,68 @@ class _AdaptiveNavigationScaffold extends StatelessWidget {
           child: navigationShell,
         );
 
-        // Mobile (< 640px): classic Stitch bottom NavigationBar
+        // Mobile (< 640px): Floating rounded Stitch bottom navigation dock
         if (tier == AppLayoutTier.compact) {
           return Scaffold(
+            extendBody: true,
             body: body,
-            bottomNavigationBar: Container(
-              decoration: const BoxDecoration(
-                color: AppColors.surface,
-                border: Border(top: BorderSide(color: AppColors.border)),
-                boxShadow: [
-                  BoxShadow(
-                    color: Color(0x0A0F172A),
-                    blurRadius: 12,
-                    offset: Offset(0, -2),
-                  ),
-                ],
+            bottomNavigationBar: SafeArea(
+              top: false,
+              minimum: const EdgeInsets.fromLTRB(
+                AppSpacing.lg,
+                0,
+                AppSpacing.lg,
+                AppSpacing.md,
               ),
-              child: NavigationBar(
-                selectedIndex: navigationShell.currentIndex,
-                onDestinationSelected: onSelect,
-                destinations: [
-                  for (final item in items)
-                    NavigationDestination(
-                      icon: Icon(item.icon),
-                      selectedIcon: Icon(item.selectedIcon),
-                      label: item.label,
+              child: Container(
+                decoration: BoxDecoration(
+                  borderRadius: AppRadius.brXl,
+                  boxShadow: AppShadows.overlay,
+                ),
+                child: ClipRRect(
+                  borderRadius: AppRadius.brXl,
+                  child: BackdropFilter(
+                    filter: ImageFilter.blur(sigmaX: 14, sigmaY: 14),
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: AppColors.surface.withValues(alpha: 0.92),
+                        borderRadius: AppRadius.brXl,
+                        border: Border.all(
+                          color: AppColors.border.withValues(alpha: 0.95),
+                        ),
+                      ),
+                      child: NavigationBar(
+                        height: 64,
+                        backgroundColor: Colors.transparent,
+                        elevation: 0,
+                        selectedIndex: navigationShell.currentIndex,
+                        onDestinationSelected: onSelect,
+                        destinations: [
+                          for (final item in items)
+                            NavigationDestination(
+                              icon: item.badgeCount > 0
+                                  ? Badge.count(
+                                      count: item.badgeCount,
+                                      backgroundColor: AppColors.accent,
+                                      textColor: AppColors.surface,
+                                      child: Icon(item.icon),
+                                    )
+                                  : Icon(item.icon),
+                              selectedIcon: item.badgeCount > 0
+                                  ? Badge.count(
+                                      count: item.badgeCount,
+                                      backgroundColor: AppColors.accent,
+                                      textColor: AppColors.surface,
+                                      child: Icon(item.selectedIcon),
+                                    )
+                                  : Icon(item.selectedIcon),
+                              label: item.label,
+                            ),
+                        ],
+                      ),
                     ),
-                ],
+                  ),
+                ),
               ),
             ),
           );
@@ -363,11 +402,36 @@ class _VfxNavigationSidebar extends StatelessWidget {
                           icon: Icons.chat_bubble_outline,
                           label: 'Order chat',
                           badgeCount: store.totalCustomerUnreadMessages,
-                          onTap: () {
+                          onTap: () async {
+                            final allowed = await requireCustomerAccount(
+                              context,
+                              actionTitle: 'Sign up to chat with studio',
+                              actionMessage:
+                                  'Create a free account to message Apokon Studio, share files, and track live proofs.',
+                            );
+                            if (!allowed || !context.mounted) return;
                             final first = store.customerOrders.firstOrNull;
-                            context.push('/chat/${first?.id ?? 'ord_0241'}');
+                            if (first == null) {
+                              showAppToast(
+                                context,
+                                'Start a print quote or ready-made order to open an order chat.',
+                              );
+                              context.go('/print');
+                              return;
+                            }
+                            context.push('/chat/${first.id}');
                           },
                         ),
+                      ],
+
+                      if (isAdmin) ...[
+                        _SidebarShortcutTile(
+                          expanded: expanded,
+                          icon: Icons.tune_outlined,
+                          label: 'Studio settings',
+                          onTap: () => showAdminStudioSettingsSheet(context),
+                        ),
+                        const SizedBox(height: AppSpacing.xs),
                       ],
 
                       _SidebarShortcutTile(
@@ -388,20 +452,17 @@ class _VfxNavigationSidebar extends StatelessWidget {
 
               const SizedBox(height: AppSpacing.sm),
 
-              // Role switch button
-              _SidebarShortcutTile(
-                expanded: expanded,
-                icon: isAdmin
-                    ? Icons.storefront_outlined
-                    : Icons.admin_panel_settings_outlined,
-                label: isAdmin ? 'Customer Store' : 'Admin Studio',
-                onTap: () {
-                  store.toggleStudioAdminMode(!isAdmin);
-                  context.go(!isAdmin ? '/admin/orders' : '/home');
-                },
-              ),
-
-              const SizedBox(height: AppSpacing.sm),
+              // Guest quick sign-up action (never shows Admin Studio shortcut)
+              if (store.isGuest) ...[
+                _SidebarShortcutTile(
+                  expanded: expanded,
+                  icon: Icons.person_add_alt_1_outlined,
+                  label: 'Sign up free',
+                  highlightIcon: true,
+                  onTap: () => context.push('/sign-up'),
+                ),
+                const SizedBox(height: AppSpacing.sm),
+              ],
 
               // User footer chip
               if (expanded)
@@ -420,7 +481,7 @@ class _VfxNavigationSidebar extends StatelessWidget {
                         radius: 16,
                         backgroundColor: AppColors.accent,
                         child: Text(
-                          user?.initials ?? 'MA',
+                          user?.initials ?? 'G',
                           style: AppTypography.labelSm.copyWith(
                             color: AppColors.surface,
                             fontSize: 11,
@@ -433,7 +494,7 @@ class _VfxNavigationSidebar extends StatelessWidget {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              user?.fullName ?? 'Michael Alcantara',
+                              user?.fullName ?? 'Guest',
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: AppTypography.labelSm.copyWith(
@@ -441,7 +502,7 @@ class _VfxNavigationSidebar extends StatelessWidget {
                               ),
                             ),
                             Text(
-                              user?.customerTag ?? 'Repeat buyer',
+                              user?.customerTag ?? 'Guest account',
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: AppTypography.bodySm.copyWith(
@@ -453,14 +514,20 @@ class _VfxNavigationSidebar extends StatelessWidget {
                         ),
                       ),
                       IconButton(
-                        tooltip: 'Sign out',
+                        tooltip: store.isGuest ? 'Sign in' : 'Sign out',
                         iconSize: 17,
                         visualDensity: VisualDensity.compact,
                         color: AppColors.surface.withValues(alpha: 0.7),
-                        icon: const Icon(Icons.logout),
+                        icon: Icon(
+                          store.isGuest ? Icons.login : Icons.logout,
+                        ),
                         onPressed: () {
-                          store.signOut();
-                          context.go('/welcome');
+                          if (store.isGuest) {
+                            context.push('/sign-in');
+                          } else {
+                            store.signOut();
+                            context.go('/welcome');
+                          }
                         },
                       ),
                     ],
@@ -468,13 +535,20 @@ class _VfxNavigationSidebar extends StatelessWidget {
                 )
               else
                 Tooltip(
-                  message: 'Sign out',
+                  message: store.isGuest ? 'Sign in' : 'Sign out',
                   child: IconButton(
-                    icon: const Icon(Icons.logout, size: 20),
+                    icon: Icon(
+                      store.isGuest ? Icons.login : Icons.logout,
+                      size: 20,
+                    ),
                     color: AppColors.surface.withValues(alpha: 0.72),
                     onPressed: () {
-                      store.signOut();
-                      context.go('/welcome');
+                      if (store.isGuest) {
+                        context.push('/sign-in');
+                      } else {
+                        store.signOut();
+                        context.go('/welcome');
+                      }
                     },
                   ),
                 ),

@@ -22,10 +22,12 @@ class SignInFormScreen extends StatefulWidget {
 
 class _SignInFormScreenState extends State<SignInFormScreen> {
   final _formKey = GlobalKey<FormState>();
-  final _emailController = TextEditingController(text: 'michael@example.com');
-  final _passwordController = TextEditingController(text: 'mmrprint2026');
+  final _emailController = TextEditingController();
+  final _passwordController = TextEditingController();
   bool _obscurePassword = true;
   bool _showForgotHint = false;
+  bool _isSubmitting = false;
+  String? _errorMessage;
 
   @override
   void dispose() {
@@ -34,15 +36,26 @@ class _SignInFormScreenState extends State<SignInFormScreen> {
     super.dispose();
   }
 
-  Future<void> _submit({bool asAdmin = false}) async {
-    if (!asAdmin && !(_formKey.currentState?.validate() ?? false)) return;
+  Future<void> _submit() async {
+    if (!(_formKey.currentState?.validate() ?? false)) return;
+    setState(() {
+      _isSubmitting = true;
+      _errorMessage = null;
+    });
     final store = MmrScope.of(context);
-    await store.signIn(
-      email: asAdmin ? 'admin@mmrprinting.ph' : _emailController.text,
+    final error = await store.signIn(
+      email: _emailController.text,
       password: _passwordController.text,
-      asAdmin: asAdmin,
     );
     if (!mounted) return;
+    if (error != null) {
+      setState(() {
+        _isSubmitting = false;
+        _errorMessage = error;
+      });
+      return;
+    }
+    setState(() => _isSubmitting = false);
     context.go(store.isAdminMode ? '/admin/orders' : '/home');
   }
 
@@ -67,7 +80,7 @@ class _SignInFormScreenState extends State<SignInFormScreen> {
               controller: _emailController,
               keyboardType: TextInputType.emailAddress,
               decoration: const InputDecoration(
-                hintText: 'michael@example.com',
+                hintText: 'you@example.com',
               ),
               validator: (v) {
                 if (v == null || !v.contains('@')) {
@@ -122,6 +135,14 @@ class _SignInFormScreenState extends State<SignInFormScreen> {
               },
             ),
           ),
+          if (_errorMessage != null) ...[
+            const SizedBox(height: AppSpacing.md),
+            AppInlineAlertBanner(
+              icon: Icons.error_outline,
+              isWarning: true,
+              message: _errorMessage!,
+            ),
+          ],
           if (_showForgotHint) ...[
             const SizedBox(height: AppSpacing.md),
             const AppInlineAlertBanner(
@@ -131,38 +152,17 @@ class _SignInFormScreenState extends State<SignInFormScreen> {
             ),
           ],
           const SizedBox(height: AppSpacing.xl),
-          AppButton(label: 'Sign in', onPressed: _submit),
-          const SizedBox(height: AppSpacing.md),
-          Row(
-            children: [
-              const Expanded(child: Divider()),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
-                child: Text('or', style: AppTypography.bodySm),
-              ),
-              const Expanded(child: Divider()),
-            ],
-          ),
-          const SizedBox(height: AppSpacing.md),
           AppButton(
-            label: 'Continue with Google',
-            tone: AppButtonTone.secondary,
-            leadingIcon: Icons.account_circle_outlined,
-            onPressed: _submit,
-          ),
-          const SizedBox(height: AppSpacing.md),
-          AppButton(
-            label: 'Sign in as Studio Admin',
-            tone: AppButtonTone.tertiary,
-            leadingIcon: Icons.admin_panel_settings_outlined,
-            onPressed: () => _submit(asAdmin: true),
+            label: _isSubmitting ? 'Signing in...' : 'Sign in',
+            onPressed: _isSubmitting ? null : _submit,
           ),
           const SizedBox(height: AppSpacing.lg),
           Center(
             child: Column(
               children: [
-                Row(
-                  mainAxisSize: MainAxisSize.min,
+                Wrap(
+                  alignment: WrapAlignment.center,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     Text('New to MMR Printing?', style: AppTypography.bodyMd),
                     TextButton(
@@ -171,8 +171,9 @@ class _SignInFormScreenState extends State<SignInFormScreen> {
                     ),
                   ],
                 ),
-                Row(
-                  mainAxisSize: MainAxisSize.min,
+                Wrap(
+                  alignment: WrapAlignment.center,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     Text('Just browsing?', style: AppTypography.bodySm),
                     TextButton(

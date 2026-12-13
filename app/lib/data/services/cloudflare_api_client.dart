@@ -12,8 +12,23 @@ class CloudflareApiClient {
     http.Client? client,
     String? initialBaseUrl,
   })  : _client = client ?? http.Client(),
-        _baseUrl = initialBaseUrl ??
-            const String.fromEnvironment('API_BASE_URL', defaultValue: '');
+        _baseUrl = _resolveInitialUrl(
+          initialBaseUrl ??
+              const String.fromEnvironment('API_BASE_URL', defaultValue: ''),
+        );
+
+  static String _resolveInitialUrl(String raw) {
+    final trimmed = raw.trim();
+    if (trimmed == 'same-origin') {
+      final base = Uri.base;
+      if ((base.scheme == 'http' || base.scheme == 'https') &&
+          base.host.isNotEmpty) {
+        return base.origin;
+      }
+      return '';
+    }
+    return trimmed;
+  }
 
   final http.Client _client;
   String _baseUrl;
@@ -100,6 +115,24 @@ class CloudflareApiClient {
     if (!isConfigured) return null;
     final response = await _client
         .patch(
+          _uri(path),
+          headers: _headers(jsonContent: true),
+          body: jsonEncode(payload),
+        )
+        .timeout(const Duration(seconds: 6));
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      return jsonDecode(response.body) as Map<String, dynamic>;
+    }
+    throw ApiException(response.statusCode, response.body);
+  }
+
+  Future<Map<String, dynamic>?> putJson(
+    String path,
+    Map<String, dynamic> payload,
+  ) async {
+    if (!isConfigured) return null;
+    final response = await _client
+        .put(
           _uri(path),
           headers: _headers(jsonContent: true),
           body: jsonEncode(payload),

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../../data/repositories/mmr_store.dart';
 import '../../features/admin/views/admin_messages_screen.dart';
 import '../../features/admin/views/admin_orders_screen.dart';
 import '../../features/admin/views/admin_pickup_release_screen.dart';
@@ -40,9 +41,20 @@ CustomTransitionPage<void> buildAppPage({
   );
 }
 
-GoRouter createMmrRouter({String initialLocation = '/welcome'}) {
+GoRouter createMmrRouter({
+  required MmrStore store,
+  String initialLocation = '/welcome',
+}) {
   return GoRouter(
     initialLocation: initialLocation,
+    refreshListenable: store,
+    redirect: (context, state) {
+      final loc = state.matchedLocation;
+      if (loc.startsWith('/admin') && !store.isAdminMode) {
+        return '/sign-in';
+      }
+      return null;
+    },
     errorBuilder: (context, state) => const WelcomeScreen(),
     routes: [
       GoRoute(

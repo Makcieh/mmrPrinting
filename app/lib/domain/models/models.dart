@@ -664,6 +664,68 @@ class QuoteDraft {
   }
 }
 
+@immutable
+class StudioConfig {
+  const StudioConfig({
+    this.studioName = 'MMR Printing',
+    this.studioAddress = 'Apokon, Tagum City',
+    this.studioHours = 'Open 9:00 AM – 6:00 PM',
+    this.contactPhone = '0917 842 1904',
+    this.gcashAccountName = 'MMR PRINTING TAGUM',
+    this.gcashNumber = '0917 842 1904',
+    this.gcashQrUrl,
+    this.gcashQrBytes,
+  });
+
+  factory StudioConfig.fromApiJson(
+    Map<String, dynamic> json, {
+    String? Function(String? key)? resolveFileUrl,
+  }) {
+    return StudioConfig(
+      studioName: (json['studioName'] as String?) ?? 'MMR Printing',
+      studioAddress: (json['studioAddress'] as String?) ?? 'Apokon, Tagum City',
+      studioHours:
+          (json['studioHours'] as String?) ?? 'Open 9:00 AM – 6:00 PM',
+      contactPhone: (json['contactPhone'] as String?) ?? '0917 842 1904',
+      gcashAccountName:
+          (json['gcashAccountName'] as String?) ?? 'MMR PRINTING TAGUM',
+      gcashNumber: (json['gcashNumber'] as String?) ?? '0917 842 1904',
+      gcashQrUrl: resolveFileUrl?.call(json['gcashQrUrl'] as String?),
+    );
+  }
+
+  final String studioName;
+  final String studioAddress;
+  final String studioHours;
+  final String contactPhone;
+  final String gcashAccountName;
+  final String gcashNumber;
+  final String? gcashQrUrl;
+  final Uint8List? gcashQrBytes;
+
+  StudioConfig copyWith({
+    String? studioName,
+    String? studioAddress,
+    String? studioHours,
+    String? contactPhone,
+    String? gcashAccountName,
+    String? gcashNumber,
+    String? gcashQrUrl,
+    Uint8List? gcashQrBytes,
+  }) {
+    return StudioConfig(
+      studioName: studioName ?? this.studioName,
+      studioAddress: studioAddress ?? this.studioAddress,
+      studioHours: studioHours ?? this.studioHours,
+      contactPhone: contactPhone ?? this.contactPhone,
+      gcashAccountName: gcashAccountName ?? this.gcashAccountName,
+      gcashNumber: gcashNumber ?? this.gcashNumber,
+      gcashQrUrl: gcashQrUrl ?? this.gcashQrUrl,
+      gcashQrBytes: gcashQrBytes ?? this.gcashQrBytes,
+    );
+  }
+}
+
 List<String> _parseStringList(dynamic raw) {
   if (raw is List) {
     return raw.map((e) => e.toString()).toList(growable: false);

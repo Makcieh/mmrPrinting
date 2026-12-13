@@ -557,7 +557,14 @@ class _ShopProductDetailScreenState extends State<ShopProductDetailScreen> {
                   label: 'Add to Print Bag · ₱$subtotal',
                   tone: AppButtonTone.accent,
                   leadingIcon: Icons.shopping_bag_outlined,
-                  onPressed: () {
+                  onPressed: () async {
+                    final allowed = await requireCustomerAccount(
+                      context,
+                      actionTitle: 'Sign up to add to your Print Bag',
+                      actionMessage:
+                          'Create a free account to add ${product.title} to your Print Bag and check out for Apokon pickup.',
+                    );
+                    if (!allowed || !context.mounted) return;
                     store.addToBagQuantity(product.id, _quantity);
                     showAppToast(
                       context,
@@ -569,21 +576,40 @@ class _ShopProductDetailScreenState extends State<ShopProductDetailScreen> {
                 AppButton(
                   label: 'Order now · Apokon pickup',
                   leadingIcon: Icons.bolt_outlined,
-                  onPressed: () => _confirmOrderNow(
-                    context,
-                    store,
-                    product,
-                    selectedOption,
-                  ),
+                  onPressed: () async {
+                    final allowed = await requireCustomerAccount(
+                      context,
+                      actionTitle: 'Sign up to place your order',
+                      actionMessage:
+                          'Create a free MMR Printing account to order ${product.title} for Apokon Studio pickup.',
+                    );
+                    if (!allowed || !context.mounted) return;
+                    await _confirmOrderNow(
+                      context,
+                      store,
+                      product,
+                      selectedOption,
+                    );
+                  },
                 ),
                 const SizedBox(height: AppSpacing.sm),
                 AppButton(
                   label: 'Customize or message studio',
                   tone: AppButtonTone.secondary,
                   leadingIcon: Icons.chat_bubble_outline,
-                  onPressed: () {
-                    final firstOrderId =
-                        store.customerOrders.firstOrNull?.id ?? 'ord_0241';
+                  onPressed: () async {
+                    final allowed = await requireCustomerAccount(
+                      context,
+                      actionTitle: 'Sign up to message Apokon Studio',
+                      actionMessage:
+                          'Create a free account to ask about custom sizing, filament colors, or modifications for ${product.title}.',
+                    );
+                    if (!allowed || !context.mounted) return;
+                    final firstOrderId = store.customerOrders.firstOrNull?.id;
+                    if (firstOrderId == null) {
+                      context.go('/print');
+                      return;
+                    }
                     context.push('/chat/$firstOrderId');
                   },
                 ),

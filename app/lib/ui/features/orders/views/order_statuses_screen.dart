@@ -88,9 +88,24 @@ class _OrderStatusesScreenState extends State<OrderStatusesScreen> {
                       label: 'Chat',
                       icon: Icons.chat_bubble,
                       accent: true,
-                      onPressed: () {
+                      onPressed: () async {
+                        final allowed = await requireCustomerAccount(
+                          context,
+                          actionTitle: 'Sign up to chat with studio',
+                          actionMessage:
+                              'Create a free MMR Printing account to message Apokon Studio about your orders.',
+                        );
+                        if (!allowed || !context.mounted) return;
                         final first = orders.firstOrNull;
-                        context.push('/chat/${first?.id ?? 'ord_0241'}');
+                        if (first == null) {
+                          showAppToast(
+                            context,
+                            'Place an order or quote request to open an order chat.',
+                          );
+                          context.go('/print');
+                          return;
+                        }
+                        context.push('/chat/${first.id}');
                       },
                     ),
                   ],
@@ -142,7 +157,52 @@ class _OrderStatusesScreenState extends State<OrderStatusesScreen> {
               ),
               const SizedBox(height: AppSpacing.lg),
 
-              if (filtered.isEmpty)
+              if (store.isGuest)
+                AppCard(
+                  child: Column(
+                    children: [
+                      const Icon(
+                        Icons.person_add_alt_1_outlined,
+                        size: 36,
+                        color: AppColors.accent,
+                      ),
+                      const SizedBox(height: AppSpacing.sm),
+                      Text(
+                        'Sign up to place & track orders',
+                        style: AppTypography.h3,
+                        textAlign: TextAlign.center,
+                      ),
+                      const SizedBox(height: AppSpacing.xs),
+                      Text(
+                        'You are browsing as Guest. Create a free account to submit print quotes, review live proofs, and get your Apokon pickup pass.',
+                        style: AppTypography.bodySm,
+                        textAlign: TextAlign.center,
+                      ),
+                      const SizedBox(height: AppSpacing.lg),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: AppButton(
+                              label: 'Create free account',
+                              tone: AppButtonTone.accent,
+                              trailingIcon: Icons.arrow_forward,
+                              onPressed: () => context.push('/sign-up'),
+                            ),
+                          ),
+                          const SizedBox(width: AppSpacing.sm),
+                          Expanded(
+                            child: AppButton(
+                              label: 'Sign in',
+                              tone: AppButtonTone.secondary,
+                              onPressed: () => context.push('/sign-in'),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                )
+              else if (filtered.isEmpty)
                 AppCard(
                   child: Column(
                     children: [

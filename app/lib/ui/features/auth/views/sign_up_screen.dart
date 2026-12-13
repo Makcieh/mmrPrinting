@@ -5,6 +5,7 @@ import '../../../../data/repositories/mmr_store.dart';
 import '../../../core/motion/app_motion_widgets.dart';
 import '../../../core/theme/app_tokens.dart';
 import '../../../core/widgets/app_buttons.dart';
+import '../../../core/widgets/app_dialogs.dart';
 import '../../../core/widgets/app_inputs.dart';
 import '../../../core/widgets/app_vfx_headers.dart';
 import 'auth_adaptive_shell.dart';
@@ -25,6 +26,8 @@ class _SignUpScreenState extends State<SignUpScreen> {
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
   bool _obscurePassword = true;
+  bool _isSubmitting = false;
+  String? _errorMessage;
 
   @override
   void dispose() {
@@ -36,13 +39,25 @@ class _SignUpScreenState extends State<SignUpScreen> {
 
   Future<void> _submit() async {
     if (!(_formKey.currentState?.validate() ?? false)) return;
+    setState(() {
+      _isSubmitting = true;
+      _errorMessage = null;
+    });
     final store = MmrScope.of(context);
-    await store.signUp(
+    final error = await store.signUp(
       fullName: _nameController.text,
       email: _emailController.text,
       password: _passwordController.text,
     );
     if (!mounted) return;
+    if (error != null) {
+      setState(() {
+        _isSubmitting = false;
+        _errorMessage = error;
+      });
+      return;
+    }
+    setState(() => _isSubmitting = false);
     context.go('/home');
   }
 
@@ -110,36 +125,24 @@ class _SignUpScreenState extends State<SignUpScreen> {
                   : null,
             ),
           ),
+          if (_errorMessage != null) ...[
+            const SizedBox(height: AppSpacing.md),
+            AppInlineAlertBanner(
+              icon: Icons.error_outline,
+              isWarning: true,
+              message: _errorMessage!,
+            ),
+          ],
           const SizedBox(height: AppSpacing.xl),
-          AppButton(label: 'Create account', onPressed: _submit),
-          const SizedBox(height: AppSpacing.md),
-          Row(
-            children: [
-              const Expanded(child: Divider()),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
-                child: Text('or', style: AppTypography.bodySm),
-              ),
-              const Expanded(child: Divider()),
-            ],
-          ),
-          const SizedBox(height: AppSpacing.md),
           AppButton(
-            label: 'Continue with Google',
-            tone: AppButtonTone.secondary,
-            leadingIcon: Icons.account_circle_outlined,
-            onPressed: () {
-              store.signIn(
-                email: 'michael@example.com',
-                password: 'google-oauth-demo',
-              );
-              context.go('/home');
-            },
+            label: _isSubmitting ? 'Creating account...' : 'Create account',
+            onPressed: _isSubmitting ? null : _submit,
           ),
           const SizedBox(height: AppSpacing.lg),
           Center(
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
+            child: Wrap(
+              alignment: WrapAlignment.center,
+              crossAxisAlignment: WrapCrossAlignment.center,
               children: [
                 Text('Already have an account?', style: AppTypography.bodyMd),
                 TextButton(

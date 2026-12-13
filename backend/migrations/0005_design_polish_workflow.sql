@@ -108,3 +108,55 @@ CREATE INDEX IF NOT EXISTS idx_orders_status ON orders(status);
 ALTER TABLE order_messages ADD COLUMN card_kind TEXT;
 ALTER TABLE order_messages ADD COLUMN attachment_file_name TEXT;
 ALTER TABLE order_messages ADD COLUMN revision_number INTEGER;
+
+-- 4. Seed sample 3D Design & Polish (.blend) design, order, and chat thread
+INSERT OR IGNORE INTO saved_designs (
+  id, user_id, title, service_type, file_format, spec_summary, material_or_fabric,
+  dimensions_or_dpi, file_size_label, color_option, placement, verified_label,
+  verified_subtitle, delivery_mode, polish_goals_json
+) VALUES (
+  'des_rover_blend', 'usr_michael', 'Capstone Rover Chassis', 'design_polish',
+  'BLEND', 'BLEND · Polish + 3D Print', 'Blender Prep + PLA+',
+  'Blender scene · Studio prep queued', '6.8 MB', 'Ice Blue PLA', NULL,
+  'Blender source (.blend)', 'Apokon Studio refines & sends live 3D proof',
+  'polish_and_print', '["Make print-ready","Thicken walls / resize","Add details / flourish"]'
+);
+
+INSERT OR IGNORE INTO orders (
+  id, order_code, user_id, customer_name, customer_badge, title, service_type,
+  spec_summary, quantity, price_php, status, status_label, eta_or_note, pickup_code,
+  shelf_location, payment_status, assigned_station, print_substage, print_progress_pct,
+  layer_progress_label, proof_version, proof_note, preflight_checks_json,
+  delivery_mode, polish_goals_json, customer_file_name, revised_file_name, revision_number
+) VALUES (
+  'ord_0243', 'MMR-0243', 'usr_michael', 'Michael A.', 'Repeat buyer',
+  'Capstone Rover Chassis', 'design_polish', 'Polish + 3D Print · BLEND',
+  1, 549, 'proof_review', 'Proof ready',
+  'Rev v1 ready · Inspect 3D model & confirm agreement', '#0243',
+  'Shelf A2', 'GCash pending', 'Bambu Lab P1S · Bay 02', 'Slicing', 0,
+  'Blender polish v1 ready for review', 'Rev v1',
+  'Reinforced wheel-arch mounts to 3.2 mm wall thickness, fixed non-manifold sensor turret seams, and beveled edges for clean support-free printing.',
+  '[true,true,true]', 'polish_and_print',
+  '["Make print-ready","Thicken walls / resize","Add details / flourish"]',
+  'Capstone_Rover_Draft.blend', 'Capstone_Rover_Polished_v1.stl', 1
+);
+
+INSERT OR IGNORE INTO order_messages (
+  id, order_id, sender_role, sender_name, body,
+  card_kind, proof_card_title, proof_card_subtitle, proof_approved,
+  attachment_file_name, revision_number
+) VALUES
+  (
+    'msg_blend_1', 'ord_0243', 'customer', 'Michael A.',
+    'Hi MMR Printing! Sent my Capstone_Rover_Draft.blend — could you thicken the chassis walls, clean the camera turret mesh, and add beveled details?',
+    'blend_source', 'Capstone_Rover_Draft.blend',
+    'Polish + 3D Print · Make print-ready · Thicken walls / resize · Add details / flourish',
+    0, 'Capstone_Rover_Draft.blend', NULL
+  ),
+  (
+    'msg_blend_2', 'ord_0243', 'studio', 'MMR Printing',
+    'Edited your .blend in Blender! We reinforced the wheel mounts to 3.2 mm, fixed all non-manifold edges, and added beveled turret accents. Inspect the live 3D revision below and confirm the Design Agreement when ready.',
+    '3d_revision', 'Capstone Rover Chassis · Rev v1',
+    '128 × 92 × 46 mm · Polished Blender export (.stl)',
+    0, 'Capstone_Rover_Polished_v1.stl', 1
+  );

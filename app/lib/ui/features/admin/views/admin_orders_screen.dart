@@ -11,6 +11,7 @@ import '../../../core/widgets/app_cards.dart';
 import '../../../core/widgets/app_dialogs.dart';
 import '../../../core/widgets/app_inputs.dart';
 import '../../../core/widgets/app_vfx_headers.dart';
+import 'admin_studio_settings_sheet.dart';
 
 /// Screen 15: Admin — Customer Orders (`Admin — Customer Orders`)
 class AdminOrdersScreen extends StatefulWidget {
@@ -76,12 +77,18 @@ class _AdminOrdersScreenState extends State<AdminOrdersScreen> {
                       ],
                     ),
                   ),
+                  MmrGlassIconButton(
+                    icon: Icons.tune_outlined,
+                    tooltip: 'Studio settings',
+                    onPressed: () => showAdminStudioSettingsSheet(context),
+                  ),
+                  const SizedBox(width: AppSpacing.sm),
                   MmrHeaderActionPill(
-                    label: 'Store',
-                    icon: Icons.storefront_outlined,
+                    label: 'Sign out',
+                    icon: Icons.logout,
                     onPressed: () {
-                      store.toggleStudioAdminMode(false);
-                      context.go('/home');
+                      store.signOut();
+                      context.go('/welcome');
                     },
                   ),
                 ],

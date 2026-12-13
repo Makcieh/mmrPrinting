@@ -190,6 +190,13 @@ class _AddFileScreenState extends State<AddFileScreen> {
   }
 
   Future<void> _saveAndUse() async {
+    final allowed = await requireCustomerAccount(
+      context,
+      actionTitle: 'Sign up to save & upload designs',
+      actionMessage:
+          'Create a free MMR Printing account to save your design files and request a print or Blender polish quote.',
+    );
+    if (!allowed || !mounted) return;
     if (_nameController.text.trim().isEmpty) {
       showAppToast(context, 'Please enter a design name.');
       return;

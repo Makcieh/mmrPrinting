@@ -19,8 +19,9 @@ Future<void> showGcashPaymentSheet(
   required PrintOrder order,
 }) async {
   final store = MmrScope.of(context);
-  const gcashNumber = '0917 842 1904';
-  const accountName = 'MMR PRINTING TAGUM';
+  final cfg = store.studioConfig;
+  final gcashNumber = cfg.gcashNumber;
+  final accountName = cfg.gcashAccountName;
 
   await showModalBottomSheet<void>(
     context: context,
@@ -97,13 +98,38 @@ Future<void> showGcashPaymentSheet(
                       child: SizedBox(
                         width: 148,
                         height: 148,
-                        child: CustomPaint(
-                          painter: _QrCodePainter(
-                            seed: 'GCASH:${order.orderCode}:${order.pricePhp}',
-                            foreground: AppColors.primary,
-                            accent: AppColors.accent,
-                          ),
-                        ),
+                        child: cfg.gcashQrBytes != null
+                            ? ClipRRect(
+                                borderRadius: AppRadius.brXs,
+                                child: Image.memory(
+                                  cfg.gcashQrBytes!,
+                                  fit: BoxFit.contain,
+                                ),
+                              )
+                            : cfg.gcashQrUrl != null
+                                ? ClipRRect(
+                                    borderRadius: AppRadius.brXs,
+                                    child: Image.network(
+                                      cfg.gcashQrUrl!,
+                                      fit: BoxFit.contain,
+                                      errorBuilder: (_, _, _) => CustomPaint(
+                                        painter: _QrCodePainter(
+                                          seed:
+                                              'GCASH:${order.orderCode}:${order.pricePhp}',
+                                          foreground: AppColors.primary,
+                                          accent: AppColors.accent,
+                                        ),
+                                      ),
+                                    ),
+                                  )
+                                : CustomPaint(
+                                    painter: _QrCodePainter(
+                                      seed:
+                                          'GCASH:${order.orderCode}:${order.pricePhp}',
+                                      foreground: AppColors.primary,
+                                      accent: AppColors.accent,
+                                    ),
+                                  ),
                       ),
                     ),
                     const SizedBox(height: AppSpacing.md),
@@ -128,7 +154,7 @@ Future<void> showGcashPaymentSheet(
                       compact: true,
                       expanded: false,
                       onPressed: () {
-                        Clipboard.setData(const ClipboardData(text: gcashNumber));
+                        Clipboard.setData(ClipboardData(text: gcashNumber));
                         showAppToast(ctx, 'Copied $gcashNumber to clipboard.');
                       },
                     ),
@@ -170,6 +196,7 @@ Future<void> showPickupPassSheet(
   BuildContext context, {
   required PrintOrder order,
 }) async {
+  final cfg = MmrScope.of(context).studioConfig;
   await showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
@@ -306,10 +333,14 @@ Future<void> showPickupPassSheet(
                         color: AppColors.vfxIce,
                       ),
                       const SizedBox(width: 6),
-                      Text(
-                        'Apokon, Tagum City · Open 9:00 AM – 6:00 PM',
-                        style: AppTypography.bodySm.copyWith(
-                          color: AppColors.surface.withValues(alpha: 0.85),
+                      Flexible(
+                        child: Text(
+                          '${cfg.studioAddress} · ${cfg.studioHours}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppTypography.bodySm.copyWith(
+                            color: AppColors.surface.withValues(alpha: 0.85),
+                          ),
                         ),
                       ),
                     ],

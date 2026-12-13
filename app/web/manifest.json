@@ -1,11 +1,11 @@
 {
-    "name": "mmr_printing",
-    "short_name": "mmr_printing",
+    "name": "MMR Printing",
+    "short_name": "MMR Printing",
     "start_url": ".",
     "display": "standalone",
-    "background_color": "#0175C2",
-    "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
+    "background_color": "#EEF2F6",
+    "theme_color": "#060D1E",
+    "description": "Custom 3D printing, Blender 3D Design & Polish, and apparel printing in Apokon, Tagum City.",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [

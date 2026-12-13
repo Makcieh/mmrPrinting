@@ -268,7 +268,16 @@ class _ReadyMadeShopScreenState extends State<ReadyMadeShopScreen> {
                         product: item,
                         quantityInBag: qtyInBag,
                         onOpenDetail: () => context.push('/shop/${item.id}'),
-                        onAdd: () => store.addToBag(item.id),
+                        onAdd: () async {
+                          final allowed = await requireCustomerAccount(
+                            context,
+                            actionTitle: 'Sign up to order from the shop',
+                            actionMessage:
+                                'Create a free MMR Printing account to add "${item.title}" to your Print Bag and order for Apokon pickup.',
+                          );
+                          if (!allowed) return;
+                          store.addToBag(item.id);
+                        },
                         onDecrement: () => store.decrementFromBag(item.id),
                       );
                     },

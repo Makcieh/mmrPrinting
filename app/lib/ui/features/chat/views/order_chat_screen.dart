@@ -62,6 +62,13 @@ class _OrderChatScreenState extends State<OrderChatScreen> {
   }
 
   Future<void> _send(MmrStore store, String text) async {
+    final allowed = await requireCustomerAccount(
+      context,
+      actionTitle: 'Sign up to message Apokon Studio',
+      actionMessage:
+          'Create a free MMR Printing account to chat with our studio team and confirm print proofs.',
+    );
+    if (!allowed || !mounted) return;
     if (text.trim().isEmpty) return;
     await store.sendMessage(
       widget.orderId,

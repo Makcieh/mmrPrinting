@@ -15,9 +15,11 @@ class MmrPrintingApp extends StatefulWidget {
   const MmrPrintingApp({
     super.key,
     this.initialLocation = '/welcome',
+    this.initialAsAdmin = false,
   });
 
   final String initialLocation;
+  final bool initialAsAdmin;
 
   @override
   State<MmrPrintingApp> createState() => _MmrPrintingAppState();
@@ -30,11 +32,11 @@ class _MmrPrintingAppState extends State<MmrPrintingApp> {
   @override
   void initState() {
     super.initState();
-    _store = MmrStore();
-    if (_store.backendUrl.isNotEmpty) {
-      _store.syncWithBackend();
-    }
-    _router = createMmrRouter(initialLocation: widget.initialLocation);
+    _store = MmrStore(initialAsAdmin: widget.initialAsAdmin);
+    _router = createMmrRouter(
+      store: _store,
+      initialLocation: widget.initialLocation,
+    );
   }
 
   @override

@@ -33,13 +33,26 @@ abstract final class AppBreakpoints {
       tierOf(context) == AppLayoutTier.expanded;
 
   static EdgeInsets pagePadding(BuildContext context) {
+    final safeBottom = MediaQuery.paddingOf(context).bottom;
     return switch (tierOf(context)) {
-      AppLayoutTier.expanded => const EdgeInsets.symmetric(
-          horizontal: AppSpacing.xxl,
-          vertical: AppSpacing.xl,
+      AppLayoutTier.expanded => EdgeInsets.fromLTRB(
+          AppSpacing.xxl,
+          AppSpacing.xl,
+          AppSpacing.xxl,
+          AppSpacing.xl + safeBottom,
         ),
-      AppLayoutTier.medium => const EdgeInsets.all(AppSpacing.xl),
-      AppLayoutTier.compact => const EdgeInsets.all(AppSpacing.lg),
+      AppLayoutTier.medium => EdgeInsets.fromLTRB(
+          AppSpacing.xl,
+          AppSpacing.xl,
+          AppSpacing.xl,
+          AppSpacing.xl + safeBottom,
+        ),
+      AppLayoutTier.compact => EdgeInsets.fromLTRB(
+          AppSpacing.lg,
+          AppSpacing.lg,
+          AppSpacing.lg,
+          AppSpacing.lg + safeBottom,
+        ),
     };
   }
 }
