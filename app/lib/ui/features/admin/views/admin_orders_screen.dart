@@ -3,11 +3,14 @@ import 'package:go_router/go_router.dart';
 
 import '../../../../data/repositories/mmr_store.dart';
 import '../../../../domain/models/models.dart';
+import '../../../core/layout/app_breakpoints.dart';
+import '../../../core/motion/app_motion_widgets.dart';
 import '../../../core/theme/app_tokens.dart';
 import '../../../core/widgets/app_buttons.dart';
 import '../../../core/widgets/app_cards.dart';
 import '../../../core/widgets/app_dialogs.dart';
 import '../../../core/widgets/app_inputs.dart';
+import '../../../core/widgets/app_vfx_headers.dart';
 
 /// Screen 15: Admin — Customer Orders (`Admin — Customer Orders`)
 class AdminOrdersScreen extends StatefulWidget {
@@ -23,6 +26,8 @@ class _AdminOrdersScreenState extends State<AdminOrdersScreen> {
   @override
   Widget build(BuildContext context) {
     final store = MmrScope.of(context);
+    final hasSideNav = AppBreakpoints.isMediumOrWider(context);
+    final isWide = MediaQuery.sizeOf(context).width >= 820;
     final orders = store.allOrders;
     final filtered = orders.where((o) {
       return switch (_filter) {
@@ -37,33 +42,43 @@ class _AdminOrdersScreenState extends State<AdminOrdersScreen> {
         orders.where((o) => o.status != OrderStatus.completed).length;
     final proofsDueCount =
         orders.where((o) => o.status == OrderStatus.proofReview).length;
+    final pickupReadyCount =
+        orders.where((o) => o.status == OrderStatus.pickupReady).length;
 
     return Scaffold(
-      body: SafeArea(
-        child: MobileSafeBody(
-          child: ListView(
-            padding: const EdgeInsets.all(AppSpacing.lg),
-            children: [
-              // Studio header
-              Row(
+      body: Column(
+        children: [
+          // Sticky Atmospheric Admin Header
+          MmrVfxHeader(
+            child: AdaptivePageContainer(
+              child: Row(
                 children: [
-                  const MmrBrandMark(size: 36),
-                  const SizedBox(width: AppSpacing.md),
+                  if (!hasSideNav) ...[
+                    const MmrBrandMark(size: 36, onDark: true),
+                    const SizedBox(width: AppSpacing.md),
+                  ],
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text('Admin orders', style: AppTypography.h2),
-                        Text('Apokon Print Studio', style: AppTypography.bodySm),
+                        Text(
+                          'Admin orders',
+                          style: AppTypography.h3.copyWith(
+                            color: AppColors.surface,
+                          ),
+                        ),
+                        Text(
+                          'Apokon Print Studio',
+                          style: AppTypography.bodySm.copyWith(
+                            color: AppColors.vfxIce,
+                          ),
+                        ),
                       ],
                     ),
                   ),
-                  AppButton(
+                  MmrHeaderActionPill(
                     label: 'Store',
-                    tone: AppButtonTone.secondary,
-                    leadingIcon: Icons.storefront_outlined,
-                    expanded: false,
-                    compact: true,
+                    icon: Icons.storefront_outlined,
                     onPressed: () {
                       store.toggleStudioAdminMode(false);
                       context.go('/home');
@@ -71,70 +86,102 @@ class _AdminOrdersScreenState extends State<AdminOrdersScreen> {
                   ),
                 ],
               ),
-              const SizedBox(height: AppSpacing.lg),
-
-              // KPI metrics row
-              Row(
-                children: [
-                  Expanded(
-                    child: _KpiCard(label: 'Active', value: '$activeCount'),
-                  ),
-                  const SizedBox(width: AppSpacing.sm),
-                  Expanded(
-                    child: _KpiCard(
-                      label: 'Proofs due',
-                      value: '$proofsDueCount',
-                      accentValue: true,
-                    ),
-                  ),
-                  const SizedBox(width: AppSpacing.sm),
-                  const Expanded(
-                    child: _KpiCard(label: 'Today', value: '₱4.2k'),
-                  ),
-                ],
-              ),
-              const SizedBox(height: AppSpacing.lg),
-
-              // Filter chips
-              SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: Row(
-                  children: [
-                    AppFilterChip(
-                      label: 'All orders',
-                      selected: _filter == 'all',
-                      onTap: () => setState(() => _filter = 'all'),
-                    ),
-                    const SizedBox(width: AppSpacing.sm),
-                    AppFilterChip(
-                      label: 'Proof review',
-                      selected: _filter == 'proof_review',
-                      onTap: () => setState(() => _filter = 'proof_review'),
-                    ),
-                    const SizedBox(width: AppSpacing.sm),
-                    AppFilterChip(
-                      label: 'Printing',
-                      selected: _filter == 'printing',
-                      onTap: () => setState(() => _filter = 'printing'),
-                    ),
-                    const SizedBox(width: AppSpacing.sm),
-                    AppFilterChip(
-                      label: 'Pickup ready',
-                      selected: _filter == 'pickup_ready',
-                      onTap: () => setState(() => _filter = 'pickup_ready'),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: AppSpacing.lg),
-
-              for (final order in filtered) ...[
-                _AdminOrderCard(order: order),
-                const SizedBox(height: AppSpacing.md),
-              ],
-            ],
+            ),
           ),
-        ),
+          Expanded(
+            child: ListView(
+              padding: AppBreakpoints.pagePadding(context),
+              children: [
+                AdaptivePageContainer(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      // KPI metrics row with smooth count-up animations
+                      Row(
+                        children: [
+                          Expanded(
+                            child: _KpiCard(
+                              label: 'Active',
+                              numericValue: activeCount,
+                            ),
+                          ),
+                          const SizedBox(width: AppSpacing.sm),
+                          Expanded(
+                            child: _KpiCard(
+                              label: 'Proofs due',
+                              numericValue: proofsDueCount,
+                              accentValue: true,
+                            ),
+                          ),
+                          if (isWide) ...[
+                            const SizedBox(width: AppSpacing.sm),
+                            Expanded(
+                              child: _KpiCard(
+                                label: 'Pickup ready',
+                                numericValue: pickupReadyCount,
+                              ),
+                            ),
+                          ],
+                          const SizedBox(width: AppSpacing.sm),
+                          const Expanded(
+                            child: _KpiCard(label: 'Today', value: '₱4.2k'),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: AppSpacing.lg),
+
+                      // Filter chips
+                      SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: Row(
+                          children: [
+                            AppFilterChip(
+                              label: 'All orders',
+                              selected: _filter == 'all',
+                              onTap: () => setState(() => _filter = 'all'),
+                            ),
+                            const SizedBox(width: AppSpacing.sm),
+                            AppFilterChip(
+                              label: 'Proof review',
+                              selected: _filter == 'proof_review',
+                              onTap: () =>
+                                  setState(() => _filter = 'proof_review'),
+                            ),
+                            const SizedBox(width: AppSpacing.sm),
+                            AppFilterChip(
+                              label: 'Printing',
+                              selected: _filter == 'printing',
+                              onTap: () => setState(() => _filter = 'printing'),
+                            ),
+                            const SizedBox(width: AppSpacing.sm),
+                            AppFilterChip(
+                              label: 'Pickup ready',
+                              selected: _filter == 'pickup_ready',
+                              onTap: () =>
+                                  setState(() => _filter = 'pickup_ready'),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: AppSpacing.lg),
+
+                      AdaptiveResponsiveRows(
+                        twoColumnMinWidth: 700,
+                        children: [
+                          for (var i = 0; i < filtered.length; i++)
+                            AppEntrance(
+                              index: i,
+                              child: _AdminOrderCard(order: filtered[i]),
+                            ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -143,16 +190,22 @@ class _AdminOrdersScreenState extends State<AdminOrdersScreen> {
 class _KpiCard extends StatelessWidget {
   const _KpiCard({
     required this.label,
-    required this.value,
+    this.value,
+    this.numericValue,
     this.accentValue = false,
   });
 
   final String label;
-  final String value;
+  final String? value;
+  final int? numericValue;
   final bool accentValue;
 
   @override
   Widget build(BuildContext context) {
+    final style = AppTypography.h2.copyWith(
+      color: accentValue ? AppColors.accent : AppColors.primary,
+      fontFeatures: AppTypography.tabular,
+    );
     return AppCard(
       padding: const EdgeInsets.all(AppSpacing.md),
       child: Column(
@@ -160,12 +213,10 @@ class _KpiCard extends StatelessWidget {
         children: [
           Text(label, style: AppTypography.bodySm),
           const SizedBox(height: 4),
-          Text(
-            value,
-            style: AppTypography.h2.copyWith(
-              color: accentValue ? AppColors.accent : AppColors.primary,
-            ),
-          ),
+          if (numericValue != null)
+            AnimatedCount(value: numericValue!, style: style)
+          else
+            Text(value ?? '', style: style),
         ],
       ),
     );
@@ -237,7 +288,7 @@ class _AdminOrderCard extends StatelessWidget {
                 icon: order.serviceType == PrintServiceType.threeDPrinting
                     ? Icons.view_in_ar_outlined
                     : Icons.checkroom_outlined,
-                caption: order.orderCode,
+                caption: order.title,
                 width: 52,
                 height: 52,
               ),

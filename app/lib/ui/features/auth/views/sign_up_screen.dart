@@ -2,12 +2,16 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../../data/repositories/mmr_store.dart';
+import '../../../core/motion/app_motion_widgets.dart';
 import '../../../core/theme/app_tokens.dart';
 import '../../../core/widgets/app_buttons.dart';
-import '../../../core/widgets/app_cards.dart';
 import '../../../core/widgets/app_inputs.dart';
+import '../../../core/widgets/app_vfx_headers.dart';
+import 'auth_adaptive_shell.dart';
 
 /// Screen 03: Sign Up (`Sign Up — MMR Printing`)
+/// Adapts between Stitch vertical atmospheric sheet (`< 860px`) and 2-column
+/// split desktop workspace (`>= 860px`).
 class SignUpScreen extends StatefulWidget {
   const SignUpScreen({super.key});
 
@@ -42,187 +46,227 @@ class _SignUpScreenState extends State<SignUpScreen> {
     context.go('/home');
   }
 
+  Widget _buildFormContent(BuildContext context, MmrStore store) {
+    return Form(
+      key: _formKey,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text('Create account', style: AppTypography.h1),
+          const SizedBox(height: AppSpacing.xs),
+          Text(
+            'Start a custom print quote or order from the ready-made shop.',
+            style: AppTypography.bodyMd,
+          ),
+          const SizedBox(height: AppSpacing.xl),
+          AppLabeledField(
+            label: 'Full name',
+            requiredField: true,
+            child: TextFormField(
+              controller: _nameController,
+              decoration: const InputDecoration(hintText: 'Michael Alcantara'),
+              validator: (v) => (v == null || v.trim().isEmpty)
+                  ? 'Enter your full name.'
+                  : null,
+            ),
+          ),
+          const SizedBox(height: AppSpacing.lg),
+          AppLabeledField(
+            label: 'Email',
+            requiredField: true,
+            child: TextFormField(
+              controller: _emailController,
+              keyboardType: TextInputType.emailAddress,
+              decoration: const InputDecoration(
+                hintText: 'michael@example.com',
+              ),
+              validator: (v) => (v == null || !v.contains('@'))
+                  ? 'Enter a valid email address.'
+                  : null,
+            ),
+          ),
+          const SizedBox(height: AppSpacing.lg),
+          AppLabeledField(
+            label: 'Password',
+            requiredField: true,
+            child: TextFormField(
+              controller: _passwordController,
+              obscureText: _obscurePassword,
+              decoration: InputDecoration(
+                hintText: 'At least 6 characters',
+                suffixIcon: IconButton(
+                  icon: Icon(
+                    _obscurePassword
+                        ? Icons.visibility_outlined
+                        : Icons.visibility_off_outlined,
+                  ),
+                  onPressed: () =>
+                      setState(() => _obscurePassword = !_obscurePassword),
+                ),
+              ),
+              validator: (v) => (v == null || v.length < 6)
+                  ? 'Password must be at least 6 characters.'
+                  : null,
+            ),
+          ),
+          const SizedBox(height: AppSpacing.xl),
+          AppButton(label: 'Create account', onPressed: _submit),
+          const SizedBox(height: AppSpacing.md),
+          Row(
+            children: [
+              const Expanded(child: Divider()),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
+                child: Text('or', style: AppTypography.bodySm),
+              ),
+              const Expanded(child: Divider()),
+            ],
+          ),
+          const SizedBox(height: AppSpacing.md),
+          AppButton(
+            label: 'Continue with Google',
+            tone: AppButtonTone.secondary,
+            leadingIcon: Icons.account_circle_outlined,
+            onPressed: () {
+              store.signIn(
+                email: 'michael@example.com',
+                password: 'google-oauth-demo',
+              );
+              context.go('/home');
+            },
+          ),
+          const SizedBox(height: AppSpacing.lg),
+          Center(
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text('Already have an account?', style: AppTypography.bodyMd),
+                TextButton(
+                  onPressed: () => context.go('/sign-in'),
+                  child: const Text('Sign in'),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final store = MmrScope.of(context);
 
-    return Scaffold(
-      body: SafeArea(
-        child: MobileSafeBody(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(AppSpacing.lg),
-            child: Form(
-              key: _formKey,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      AppIconButton(
-                        icon: Icons.arrow_back,
-                        tooltip: 'Back',
-                        onPressed: () =>
-                            context.canPop() ? context.pop() : context.go('/welcome'),
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        if (constraints.maxWidth >= 860) {
+          return DesktopAuthSplitLayout(
+            eyebrow: 'Join MMR Printing',
+            headline: 'Save print files, request quotes, and pick up locally.',
+            subtitle:
+                'Build your personal STL & apparel library and track every proof from Apokon Studio.',
+            topLeftAction: MmrGlassIconButton(
+              icon: Icons.arrow_back,
+              tooltip: 'Back',
+              onPressed: () =>
+                  context.canPop() ? context.pop() : context.go('/welcome'),
+            ),
+            formPanel: _buildFormContent(context, store),
+          );
+        }
+
+        return Scaffold(
+          backgroundColor: AppColors.vfxAbyss,
+          body: MmrVfxFullBackdrop(
+            child: SafeArea(
+              bottom: false,
+              child: SingleChildScrollView(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(
+                        AppSpacing.lg,
+                        AppSpacing.md,
+                        AppSpacing.lg,
+                        AppSpacing.sm,
                       ),
-                      const AppStatusBadge(
-                        label: 'Apokon, Tagum',
-                        icon: Icons.location_on_outlined,
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          MmrGlassIconButton(
+                            icon: Icons.arrow_back,
+                            tooltip: 'Back',
+                            onPressed: () => context.canPop()
+                                ? context.pop()
+                                : context.go('/welcome'),
+                          ),
+                          Text(
+                            'Apokon, Tagum',
+                            style: AppTypography.labelSm.copyWith(
+                              color: AppColors.vfxIce,
+                            ),
+                          ),
+                        ],
                       ),
-                    ],
-                  ),
-                  const SizedBox(height: AppSpacing.lg),
-                  AppCard(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
+                    ),
+                    AppEntrance(
+                      index: 0,
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(
+                          AppSpacing.lg,
+                          AppSpacing.sm,
+                          AppSpacing.lg,
+                          AppSpacing.xl,
+                        ),
+                        child: Column(
                           children: [
-                            const MmrBrandMark(size: 36),
-                            const SizedBox(width: AppSpacing.md),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text('Join MMR Printing', style: AppTypography.h3),
-                                  Text(
-                                    'Save print files, request quotes, and pick up locally.',
-                                    style: AppTypography.bodySm,
-                                  ),
-                                ],
+                            const MmrGlowingEmblem(size: 100),
+                            const SizedBox(height: AppSpacing.md),
+                            Text(
+                              'JOIN MMR PRINTING',
+                              style: AppTypography.labelSm.copyWith(
+                                color: AppColors.vfxIce,
+                                letterSpacing: 0.8,
+                              ),
+                            ),
+                            const SizedBox(height: AppSpacing.xs),
+                            Text(
+                              'Save print files, request quotes, and pick up locally.',
+                              textAlign: TextAlign.center,
+                              style: AppTypography.bodyMd.copyWith(
+                                color:
+                                    AppColors.surface.withValues(alpha: 0.9),
                               ),
                             ),
                           ],
                         ),
-                        const SizedBox(height: AppSpacing.md),
-                        const Wrap(
-                          spacing: AppSpacing.sm,
-                          children: [
-                            AppStatusBadge(
-                              label: '3D Models',
-                              tone: AppBadgeTone.accent,
-                              icon: Icons.view_in_ar_outlined,
-                            ),
-                            AppStatusBadge(
-                              label: 'Custom Tees',
-                              tone: AppBadgeTone.neutral,
-                              icon: Icons.checkroom_outlined,
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: AppSpacing.xl),
-                  Text('Create account', style: AppTypography.h1),
-                  const SizedBox(height: AppSpacing.xs),
-                  Text(
-                    'Start a custom print quote or order from the ready-made shop.',
-                    style: AppTypography.bodyMd,
-                  ),
-                  const SizedBox(height: AppSpacing.xl),
-                  AppLabeledField(
-                    label: 'Full name',
-                    requiredField: true,
-                    child: TextFormField(
-                      controller: _nameController,
-                      decoration: const InputDecoration(
-                        hintText: 'Michael Alcantara',
                       ),
-                      validator: (v) =>
-                          (v == null || v.trim().isEmpty) ? 'Enter your full name.' : null,
                     ),
-                  ),
-                  const SizedBox(height: AppSpacing.lg),
-                  AppLabeledField(
-                    label: 'Email',
-                    requiredField: true,
-                    child: TextFormField(
-                      controller: _emailController,
-                      keyboardType: TextInputType.emailAddress,
-                      decoration: const InputDecoration(
-                        hintText: 'michael@example.com',
+                    Container(
+                      decoration: const BoxDecoration(
+                        color: AppColors.surface,
+                        borderRadius: BorderRadius.vertical(
+                          top: Radius.circular(AppRadius.xl),
+                        ),
+                        boxShadow: AppShadows.overlay,
                       ),
-                      validator: (v) => (v == null || !v.contains('@'))
-                          ? 'Enter a valid email address.'
-                          : null,
-                    ),
-                  ),
-                  const SizedBox(height: AppSpacing.lg),
-                  AppLabeledField(
-                    label: 'Password',
-                    requiredField: true,
-                    child: TextFormField(
-                      controller: _passwordController,
-                      obscureText: _obscurePassword,
-                      decoration: InputDecoration(
-                        hintText: 'At least 6 characters',
-                        suffixIcon: IconButton(
-                          icon: Icon(
-                            _obscurePassword
-                                ? Icons.visibility_outlined
-                                : Icons.visibility_off_outlined,
-                          ),
-                          onPressed: () => setState(
-                            () => _obscurePassword = !_obscurePassword,
-                          ),
-                        ),
+                      padding: const EdgeInsets.fromLTRB(
+                        AppSpacing.xl,
+                        AppSpacing.xl,
+                        AppSpacing.xl,
+                        AppSpacing.xxl,
                       ),
-                      validator: (v) => (v == null || v.length < 6)
-                          ? 'Password must be at least 6 characters.'
-                          : null,
+                      child: _buildFormContent(context, store),
                     ),
-                  ),
-                  const SizedBox(height: AppSpacing.xl),
-                  AppButton(label: 'Create account', onPressed: _submit),
-                  const SizedBox(height: AppSpacing.md),
-                  Row(
-                    children: [
-                      const Expanded(child: Divider()),
-                      Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: AppSpacing.md,
-                        ),
-                        child: Text('or', style: AppTypography.bodySm),
-                      ),
-                      const Expanded(child: Divider()),
-                    ],
-                  ),
-                  const SizedBox(height: AppSpacing.md),
-                  AppButton(
-                    label: 'Continue with Google',
-                    tone: AppButtonTone.secondary,
-                    leadingIcon: Icons.account_circle_outlined,
-                    onPressed: () {
-                      store.signIn(
-                        email: 'michael@example.com',
-                        password: 'google-oauth-demo',
-                      );
-                      context.go('/home');
-                    },
-                  ),
-                  const SizedBox(height: AppSpacing.lg),
-                  Center(
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          'Already have an account?',
-                          style: AppTypography.bodyMd,
-                        ),
-                        TextButton(
-                          onPressed: () => context.go('/sign-in'),
-                          child: const Text('Sign in'),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 }

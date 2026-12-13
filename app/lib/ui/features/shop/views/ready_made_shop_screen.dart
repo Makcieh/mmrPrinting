@@ -3,13 +3,17 @@ import 'package:go_router/go_router.dart';
 
 import '../../../../data/repositories/mmr_store.dart';
 import '../../../../domain/models/models.dart';
+import '../../../core/layout/app_breakpoints.dart';
 import '../../../core/theme/app_tokens.dart';
 import '../../../core/widgets/app_buttons.dart';
 import '../../../core/widgets/app_cards.dart';
 import '../../../core/widgets/app_dialogs.dart';
-import '../../../core/widgets/app_inputs.dart';
+import '../../../core/widgets/app_studio_visuals.dart';
+import '../../../core/widgets/app_vfx_headers.dart';
 
 /// Screen 06: Ready-Made Designs Shop (`Ready-Made Designs — MMR Printing`)
+/// Scales seamlessly from 2-column mobile grid to 3–4 column tablet/desktop
+/// grid with a persistent desktop Print Bag summary sidebar.
 class ReadyMadeShopScreen extends StatefulWidget {
   const ReadyMadeShopScreen({super.key});
 
@@ -44,6 +48,7 @@ class _ReadyMadeShopScreenState extends State<ReadyMadeShopScreen> {
   Widget build(BuildContext context) {
     final store = MmrScope.of(context);
     final query = _searchController.text.trim().toLowerCase();
+    final isDesktop = MediaQuery.sizeOf(context).width >= 960;
 
     final products = store.shopProducts.where((p) {
       if (_serviceFilter == 'tshirt' &&
@@ -69,243 +74,412 @@ class _ReadyMadeShopScreenState extends State<ReadyMadeShopScreen> {
     final bagItems = store.totalBagItems;
     final bagTotal = store.totalBagPricePhp;
 
-    return Scaffold(
-      body: SafeArea(
-        child: MobileSafeBody(
-          child: Column(
-            children: [
-              Expanded(
-                child: ListView(
-                  padding: const EdgeInsets.all(AppSpacing.lg),
-                  children: [
-                    // Header
-                    Row(
-                      children: [
-                        AppIconButton(
-                          icon: Icons.arrow_back,
-                          tooltip: 'Back',
-                          onPressed: () =>
-                              context.canPop() ? context.pop() : context.go('/home'),
-                        ),
-                        const SizedBox(width: AppSpacing.md),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text('Ready-made shop', style: AppTypography.h2),
-                              Text(
-                                'Tees & 3D prints ready to order',
-                                style: AppTypography.bodySm,
-                              ),
-                            ],
+    Widget buildServiceTabs() {
+      return SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Row(
+          children: [
+            AppFilterChip(
+              label: 'All',
+              selected: _serviceFilter == 'all',
+              onTap: () => setState(() => _serviceFilter = 'all'),
+            ),
+            const SizedBox(width: AppSpacing.sm),
+            AppFilterChip(
+              label: 'T-shirt Print',
+              selected: _serviceFilter == 'tshirt',
+              onTap: () => setState(() => _serviceFilter = 'tshirt'),
+            ),
+            const SizedBox(width: AppSpacing.sm),
+            AppFilterChip(
+              label: '3D Printing',
+              selected: _serviceFilter == '3d',
+              onTap: () => setState(() => _serviceFilter = '3d'),
+            ),
+          ],
+        ),
+      );
+    }
+
+    Widget buildCatalogBody() {
+      return ListView(
+        padding: AppBreakpoints.pagePadding(context),
+        children: [
+          AdaptivePageContainer(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                // Toolbar: inline on desktop, stacked on mobile
+                if (isDesktop)
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: _searchController,
+                          onChanged: (_) => setState(() {}),
+                          decoration: const InputDecoration(
+                            hintText: 'Search anime tees, capstone cases...',
+                            prefixIcon: Icon(Icons.search),
                           ),
                         ),
-                        AppIconButton(
-                          icon: Icons.shopping_bag_outlined,
-                          tooltip: 'Bag',
-                          badgeCount: bagItems,
-                          onPressed: bagItems == 0
-                              ? null
-                              : () => _confirmCheckout(context, store),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: AppSpacing.lg),
-
-                    // Search
-                    TextField(
-                      controller: _searchController,
-                      onChanged: (_) => setState(() {}),
-                      decoration: const InputDecoration(
-                        hintText: 'Search anime tees, capstone cases...',
-                        prefixIcon: Icon(Icons.search),
                       ),
+                      const SizedBox(width: AppSpacing.lg),
+                      buildServiceTabs(),
+                    ],
+                  )
+                else ...[
+                  TextField(
+                    controller: _searchController,
+                    onChanged: (_) => setState(() {}),
+                    decoration: const InputDecoration(
+                      hintText: 'Search anime tees, capstone cases...',
+                      prefixIcon: Icon(Icons.search),
                     ),
-                    const SizedBox(height: AppSpacing.md),
-
-                    // Service tabs
-                    SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      child: Row(
-                        children: [
-                          AppFilterChip(
-                            label: 'All',
-                            selected: _serviceFilter == 'all',
-                            onTap: () =>
-                                setState(() => _serviceFilter = 'all'),
-                          ),
-                          const SizedBox(width: AppSpacing.sm),
-                          AppFilterChip(
-                            label: 'T-shirt Print',
-                            selected: _serviceFilter == 'tshirt',
-                            onTap: () =>
-                                setState(() => _serviceFilter = 'tshirt'),
-                          ),
-                          const SizedBox(width: AppSpacing.sm),
-                          AppFilterChip(
-                            label: '3D Printing',
-                            selected: _serviceFilter == '3d',
-                            onTap: () =>
-                                setState(() => _serviceFilter = '3d'),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: AppSpacing.sm),
-
-                    // Category horizontal chips
-                    SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      child: Row(
-                        children: [
-                          for (final cat in _categories) ...[
-                            AppFilterChip(
-                              label: cat,
-                              selected: _categoryFilter == cat,
-                              onTap: () =>
-                                  setState(() => _categoryFilter = cat),
-                            ),
-                            const SizedBox(width: AppSpacing.sm),
-                          ],
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: AppSpacing.lg),
-
-                    // Tagum pickup promo card
-                    AppCard(
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                const AppStatusBadge(
-                                  label: 'Tagum Pickup Ready',
-                                  tone: AppBadgeTone.accent,
-                                ),
-                                const SizedBox(height: AppSpacing.sm),
-                                Text(
-                                  'Print-ready templates',
-                                  style: AppTypography.h3,
-                                ),
-                                const SizedBox(height: 2),
-                                Text(
-                                  'Pick a design, choose size or filament, and order in taps.',
-                                  style: AppTypography.bodySm,
-                                ),
-                              ],
-                            ),
-                          ),
-                          const SizedBox(width: AppSpacing.md),
-                          const Icon(
-                            Icons.local_mall_outlined,
-                            size: 28,
-                            color: AppColors.accent,
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: AppSpacing.lg),
-
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Text('Catalog', style: AppTypography.h2),
-                        Text(
-                          '${products.length} items',
-                          style: AppTypography.bodySm,
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: AppSpacing.md),
-
-                    if (products.isEmpty)
-                      AppCard(
-                        child: Column(
-                          children: [
-                            const Icon(
-                              Icons.inventory_2_outlined,
-                              size: 32,
-                              color: AppColors.secondary,
-                            ),
-                            const SizedBox(height: AppSpacing.sm),
-                            Text('No matching designs', style: AppTypography.h3),
-                            const SizedBox(height: AppSpacing.xs),
-                            Text(
-                              'Try another category or upload your own print file.',
-                              style: AppTypography.bodySm,
-                              textAlign: TextAlign.center,
-                            ),
-                          ],
-                        ),
-                      )
-                    else
-                      GridView.builder(
-                        shrinkWrap: true,
-                        physics: const NeverScrollableScrollPhysics(),
-                        itemCount: products.length,
-                        gridDelegate:
-                            const SliverGridDelegateWithFixedCrossAxisCount(
-                          crossAxisCount: 2,
-                          crossAxisSpacing: AppSpacing.md,
-                          mainAxisSpacing: AppSpacing.md,
-                          childAspectRatio: 0.72,
-                        ),
-                        itemBuilder: (context, index) {
-                          final item = products[index];
-                          final qtyInBag = store.bagQuantities[item.id] ?? 0;
-                          return _ProductCard(
-                            product: item,
-                            quantityInBag: qtyInBag,
-                            onAdd: () => store.addToBag(item.id),
-                            onDecrement: () => store.decrementFromBag(item.id),
-                          );
-                        },
-                      ),
-                  ],
-                ),
-              ),
-
-              // Floating checkout bar when bag has items
-              if (bagItems > 0)
-                Container(
-                  padding: const EdgeInsets.all(AppSpacing.lg),
-                  decoration: const BoxDecoration(
-                    color: AppColors.surface,
-                    border: Border(top: BorderSide(color: AppColors.border)),
                   ),
+                  const SizedBox(height: AppSpacing.md),
+                  buildServiceTabs(),
+                ],
+                const SizedBox(height: AppSpacing.sm),
+
+                // Category horizontal chips
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: [
+                      for (final cat in _categories) ...[
+                        AppFilterChip(
+                          label: cat,
+                          selected: _categoryFilter == cat,
+                          onTap: () => setState(() => _categoryFilter = cat),
+                        ),
+                        const SizedBox(width: AppSpacing.sm),
+                      ],
+                    ],
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.lg),
+
+                // Tagum pickup promo card
+                MmrVfxBackdrop(
+                  padding: const EdgeInsets.all(AppSpacing.lg),
                   child: Row(
                     children: [
                       Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
-                          mainAxisSize: MainAxisSize.min,
                           children: [
-                            Text(
-                              '$bagItems ${bagItems == 1 ? 'item' : 'items'} · ₱$bagTotal',
-                              style: AppTypography.h3,
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: AppSpacing.sm + 2,
+                                vertical: AppSpacing.xs,
+                              ),
+                              decoration: BoxDecoration(
+                                color: AppColors.vfxIce.withValues(alpha: 0.16),
+                                borderRadius: AppRadius.brFull,
+                                border: Border.all(
+                                  color:
+                                      AppColors.vfxIce.withValues(alpha: 0.35),
+                                ),
+                              ),
+                              child: Text(
+                                'Tagum Pickup Ready',
+                                style: AppTypography.labelSm.copyWith(
+                                  color: AppColors.vfxIce,
+                                  fontSize: 11,
+                                ),
+                              ),
                             ),
+                            const SizedBox(height: AppSpacing.sm),
                             Text(
-                              'Ready for Tagum pickup or delivery',
-                              style: AppTypography.bodySm,
+                              'Print-ready templates',
+                              style: AppTypography.h3.copyWith(
+                                color: AppColors.surface,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              'Pick a design, choose size or filament, and order in taps.',
+                              style: AppTypography.bodySm.copyWith(
+                                color: AppColors.surface.withValues(alpha: 0.78),
+                              ),
                             ),
                           ],
                         ),
                       ),
-                      AppButton(
-                        label: 'Checkout',
-                        tone: AppButtonTone.accent,
-                        trailingIcon: Icons.arrow_forward,
-                        expanded: false,
-                        onPressed: () => _confirmCheckout(context, store),
+                      const SizedBox(width: AppSpacing.md),
+                      const Icon(
+                        Icons.local_mall_outlined,
+                        size: 28,
+                        color: AppColors.vfxIce,
                       ),
                     ],
                   ),
                 ),
-            ],
+                const SizedBox(height: AppSpacing.lg),
+
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text('Catalog', style: AppTypography.h2),
+                    Text(
+                      '${products.length} items',
+                      style: AppTypography.bodySm,
+                    ),
+                  ],
+                ),
+                const SizedBox(height: AppSpacing.md),
+
+                if (products.isEmpty)
+                  AppCard(
+                    child: Column(
+                      children: [
+                        const Icon(
+                          Icons.inventory_2_outlined,
+                          size: 32,
+                          color: AppColors.secondary,
+                        ),
+                        const SizedBox(height: AppSpacing.sm),
+                        Text('No matching designs', style: AppTypography.h3),
+                        const SizedBox(height: AppSpacing.xs),
+                        Text(
+                          'Try another category or upload your own print file.',
+                          style: AppTypography.bodySm,
+                          textAlign: TextAlign.center,
+                        ),
+                      ],
+                    ),
+                  )
+                else
+                  GridView.builder(
+                    shrinkWrap: true,
+                    physics: const NeverScrollableScrollPhysics(),
+                    itemCount: products.length,
+                    gridDelegate:
+                        const SliverGridDelegateWithMaxCrossAxisExtent(
+                      maxCrossAxisExtent: 255,
+                      crossAxisSpacing: AppSpacing.md,
+                      mainAxisSpacing: AppSpacing.md,
+                      mainAxisExtent: 266,
+                    ),
+                    itemBuilder: (context, index) {
+                      final item = products[index];
+                      final qtyInBag = store.bagQuantities[item.id] ?? 0;
+                      return _ProductCard(
+                        product: item,
+                        quantityInBag: qtyInBag,
+                        onAdd: () => store.addToBag(item.id),
+                        onDecrement: () => store.decrementFromBag(item.id),
+                      );
+                    },
+                  ),
+              ],
+            ),
           ),
-        ),
+        ],
+      );
+    }
+
+    return Scaffold(
+      body: Column(
+        children: [
+          // Sticky Atmospheric VFX Store Header
+          MmrVfxHeader(
+            child: AdaptivePageContainer(
+              child: Row(
+                children: [
+                  MmrGlassIconButton(
+                    icon: Icons.arrow_back,
+                    tooltip: 'Back',
+                    onPressed: () =>
+                        context.canPop() ? context.pop() : context.go('/home'),
+                  ),
+                  const SizedBox(width: AppSpacing.md),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Ready-made shop',
+                          style: AppTypography.h3.copyWith(
+                            color: AppColors.surface,
+                          ),
+                        ),
+                        Text(
+                          'Tees & 3D prints ready to order',
+                          style: AppTypography.bodySm.copyWith(
+                            color: AppColors.vfxIce,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  MmrHeaderActionPill(
+                    label: '$bagItems',
+                    icon: Icons.shopping_bag_outlined,
+                    onPressed: bagItems == 0
+                        ? null
+                        : () => _confirmCheckout(context, store),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          Expanded(
+            child: isDesktop && bagItems > 0
+                ? Row(
+                    children: [
+                      Expanded(child: buildCatalogBody()),
+                      Container(
+                        width: 310,
+                        decoration: const BoxDecoration(
+                          color: AppColors.surface,
+                          border:
+                              Border(left: BorderSide(color: AppColors.border)),
+                        ),
+                        padding: const EdgeInsets.all(AppSpacing.xl),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text('Your Print Bag', style: AppTypography.h2),
+                            const SizedBox(height: AppSpacing.xs),
+                            Text(
+                              'Ready for Apokon Studio pickup or delivery',
+                              style: AppTypography.bodySm,
+                            ),
+                            const Divider(height: AppSpacing.xl),
+                            Expanded(
+                              child: ListView(
+                                children: [
+                                  for (final entry
+                                      in store.bagQuantities.entries)
+                                    Builder(
+                                      builder: (context) {
+                                        final prod = store.shopProducts
+                                            .where((p) => p.id == entry.key)
+                                            .firstOrNull;
+                                        if (prod == null) {
+                                          return const SizedBox.shrink();
+                                        }
+                                        return Padding(
+                                          padding: const EdgeInsets.only(
+                                            bottom: AppSpacing.md,
+                                          ),
+                                          child: Row(
+                                            children: [
+                                              Expanded(
+                                                child: Column(
+                                                  crossAxisAlignment:
+                                                      CrossAxisAlignment.start,
+                                                  children: [
+                                                    Text(
+                                                      prod.title,
+                                                      style: AppTypography
+                                                          .labelMd,
+                                                    ),
+                                                    Text(
+                                                      '${entry.value}× ₱${prod.pricePhp}',
+                                                      style:
+                                                          AppTypography.bodySm,
+                                                    ),
+                                                  ],
+                                                ),
+                                              ),
+                                              Text(
+                                                '₱${prod.pricePhp * entry.value}',
+                                                style: AppTypography.labelMd
+                                                    .copyWith(
+                                                  fontWeight: FontWeight.w600,
+                                                  fontFeatures:
+                                                      AppTypography.tabular,
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        );
+                                      },
+                                    ),
+                                ],
+                              ),
+                            ),
+                            const Divider(height: AppSpacing.lg),
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                Text('Total', style: AppTypography.h3),
+                                Text(
+                                  '₱$bagTotal',
+                                  style: AppTypography.h2.copyWith(
+                                    color: AppColors.accent,
+                                    fontFeatures: AppTypography.tabular,
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: AppSpacing.md),
+                            AppButton(
+                              label: 'Checkout ($bagItems)',
+                              tone: AppButtonTone.accent,
+                              trailingIcon: Icons.arrow_forward,
+                              onPressed: () =>
+                                  _confirmCheckout(context, store),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  )
+                : buildCatalogBody(),
+          ),
+
+          // Mobile / Tablet bottom floating checkout bar
+          if (!isDesktop)
+            AnimatedSwitcher(
+              duration: AppMotion.normal,
+              switchInCurve: AppMotion.emphasized,
+              switchOutCurve: AppMotion.exit,
+              child: bagItems == 0
+                  ? const SizedBox.shrink()
+                  : Container(
+                      key: const ValueKey('checkout_bar'),
+                      padding: const EdgeInsets.all(AppSpacing.lg),
+                      decoration: const BoxDecoration(
+                        color: AppColors.surface,
+                        border:
+                            Border(top: BorderSide(color: AppColors.border)),
+                        boxShadow: AppShadows.overlay,
+                      ),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  '$bagItems ${bagItems == 1 ? 'item' : 'items'} · ₱$bagTotal',
+                                  style: AppTypography.h3.copyWith(
+                                    fontFeatures: AppTypography.tabular,
+                                  ),
+                                ),
+                                Text(
+                                  'Ready for Tagum pickup or delivery',
+                                  style: AppTypography.bodySm,
+                                ),
+                              ],
+                            ),
+                          ),
+                          AppButton(
+                            label: 'Checkout',
+                            tone: AppButtonTone.accent,
+                            trailingIcon: Icons.arrow_forward,
+                            expanded: false,
+                            onPressed: () => _confirmCheckout(context, store),
+                          ),
+                        ],
+                      ),
+                    ),
+            ),
+        ],
       ),
     );
   }
@@ -352,8 +526,8 @@ class _ProductCard extends StatelessWidget {
             icon: product.serviceType == PrintServiceType.threeDPrinting
                 ? Icons.view_in_ar_outlined
                 : Icons.checkroom_outlined,
-            caption: product.materialSpec,
-            height: 92,
+            caption: product.title,
+            height: 112,
             badgeText: product.category,
           ),
           const SizedBox(height: AppSpacing.sm),
@@ -377,7 +551,10 @@ class _ProductCard extends StatelessWidget {
               const SizedBox(width: 2),
               Text(
                 '${product.rating} (${product.reviewCount})',
-                style: AppTypography.bodySm.copyWith(fontSize: 11),
+                style: AppTypography.bodySm.copyWith(
+                  fontSize: 11,
+                  fontFeatures: AppTypography.tabular,
+                ),
               ),
             ],
           ),
@@ -385,7 +562,12 @@ class _ProductCard extends StatelessWidget {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text('₱${product.pricePhp}', style: AppTypography.h3),
+              Text(
+                '₱${product.pricePhp}',
+                style: AppTypography.h3.copyWith(
+                  fontFeatures: AppTypography.tabular,
+                ),
+              ),
               if (quantityInBag == 0)
                 AppButton(
                   label: 'Bag',
@@ -411,7 +593,12 @@ class _ProductCard extends StatelessWidget {
                     ),
                     Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 8),
-                      child: Text('$quantityInBag', style: AppTypography.labelMd),
+                      child: Text(
+                        '$quantityInBag',
+                        style: AppTypography.labelMd.copyWith(
+                          fontFeatures: AppTypography.tabular,
+                        ),
+                      ),
                     ),
                     InkWell(
                       onTap: onAdd,

@@ -3,11 +3,15 @@ import 'package:go_router/go_router.dart';
 
 import '../../../../data/repositories/mmr_store.dart';
 import '../../../../domain/models/models.dart';
+import '../../../core/layout/app_breakpoints.dart';
+import '../../../core/motion/app_motion_widgets.dart';
 import '../../../core/theme/app_tokens.dart';
 import '../../../core/widgets/app_buttons.dart';
 import '../../../core/widgets/app_cards.dart';
 import '../../../core/widgets/app_dialogs.dart';
 import '../../../core/widgets/app_inputs.dart';
+import '../../../core/widgets/app_vfx_headers.dart';
+import '../../../core/widgets/payment_pickup_sheets.dart';
 
 /// Screen 05: Order Statuses (`Order Statuses — MMR Printing`)
 class OrderStatusesScreen extends StatefulWidget {
@@ -45,46 +49,62 @@ class _OrderStatusesScreenState extends State<OrderStatusesScreen> {
     final filtered = _applyFilter(orders);
 
     return Scaffold(
-      body: SafeArea(
-        child: MobileSafeBody(
-          child: ListView(
-            padding: const EdgeInsets.all(AppSpacing.lg),
-            children: [
-              // Header
-              Row(
+      body: MobileSafeBody(
+        child: Column(
+          children: [
+            // Sticky Atmospheric VFX Header
+            MmrVfxHeader(
+              child: AdaptivePageContainer(
+                child: Row(
+                  children: [
+                    if (AppBreakpoints.isCompact(context)) ...[
+                      MmrGlassIconButton(
+                        icon: Icons.arrow_back,
+                        tooltip: 'Home',
+                        onPressed: () => context.go('/home'),
+                      ),
+                      const SizedBox(width: AppSpacing.md),
+                    ],
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Your orders',
+                            style: AppTypography.h3.copyWith(
+                              color: AppColors.surface,
+                            ),
+                          ),
+                          Text(
+                            'Track proofs, printing & pickup',
+                            style: AppTypography.bodySm.copyWith(
+                              color: AppColors.vfxIce,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    MmrHeaderActionPill(
+                      label: 'Chat',
+                      icon: Icons.chat_bubble,
+                      accent: true,
+                      onPressed: () {
+                        final first = orders.firstOrNull;
+                        context.push('/chat/${first?.id ?? 'ord_0241'}');
+                      },
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            Expanded(
+              child: ListView(
+                padding: AppBreakpoints.pagePadding(context),
                 children: [
-                  AppIconButton(
-                    icon: Icons.arrow_back,
-                    tooltip: 'Home',
-                    onPressed: () => context.go('/home'),
-                  ),
-                  const SizedBox(width: AppSpacing.md),
-                  Expanded(
+                  AdaptivePageContainer(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text('Your orders', style: AppTypography.h2),
-                        Text(
-                          'Track proofs, printing & pickup',
-                          style: AppTypography.bodySm,
-                        ),
-                      ],
-                    ),
-                  ),
-                  AppButton(
-                    label: 'Chat',
-                    tone: AppButtonTone.secondary,
-                    leadingIcon: Icons.chat_bubble_outline,
-                    expanded: false,
-                    compact: true,
-                    onPressed: () {
-                      final first = orders.firstOrNull;
-                      context.push('/chat/${first?.id ?? 'ord_0241'}');
-                    },
-                  ),
-                ],
-              ),
-              const SizedBox(height: AppSpacing.lg),
 
               // Filter chips
               SingleChildScrollView(
@@ -143,12 +163,24 @@ class _OrderStatusesScreenState extends State<OrderStatusesScreen> {
                   ),
                 ),
 
-              for (final order in filtered) ...[
-                _OrderStatusCard(order: order),
-                const SizedBox(height: AppSpacing.md),
-              ],
-            ],
-          ),
+                AdaptiveResponsiveRows(
+                  twoColumnMinWidth: 680,
+                  spacing: AppSpacing.md,
+                  children: [
+                    for (var i = 0; i < filtered.length; i++)
+                      AppEntrance(
+                        index: i,
+                        child: _OrderStatusCard(order: filtered[i]),
+                      ),
+                  ],
+                ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
         ),
       ),
     );
@@ -174,7 +206,7 @@ class _OrderStatusCard extends StatelessWidget {
                 icon: order.serviceType == PrintServiceType.threeDPrinting
                     ? Icons.view_in_ar_outlined
                     : Icons.checkroom_outlined,
-                caption: order.orderCode,
+                caption: order.title,
                 width: 56,
                 height: 56,
               ),
@@ -273,12 +305,28 @@ class _OrderStatusCard extends StatelessWidget {
           onPressed: () => context.push('/chat/${order.id}'),
         );
       case OrderStatus.pickupReady:
-        return AppButton(
-          label: 'View pickup instructions',
-          tone: AppButtonTone.secondary,
-          leadingIcon: Icons.location_on_outlined,
-          compact: true,
-          onPressed: () => context.push('/chat/${order.id}'),
+        return Row(
+          children: [
+            Expanded(
+              child: AppButton(
+                label: 'Pickup pass',
+                tone: AppButtonTone.accent,
+                leadingIcon: Icons.qr_code_2,
+                compact: true,
+                onPressed: () => showPickupPassSheet(context, order: order),
+              ),
+            ),
+            const SizedBox(width: AppSpacing.sm),
+            Expanded(
+              child: AppButton(
+                label: 'Chat studio',
+                tone: AppButtonTone.secondary,
+                leadingIcon: Icons.chat_bubble_outline,
+                compact: true,
+                onPressed: () => context.push('/chat/${order.id}'),
+              ),
+            ),
+          ],
         );
       case OrderStatus.completed:
         return AppButton(

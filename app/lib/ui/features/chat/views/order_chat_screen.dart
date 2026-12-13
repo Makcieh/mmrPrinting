@@ -3,11 +3,16 @@ import 'package:go_router/go_router.dart';
 
 import '../../../../data/repositories/mmr_store.dart';
 import '../../../../domain/models/models.dart';
+import '../../../core/layout/app_breakpoints.dart';
+import '../../../core/motion/app_motion_widgets.dart';
 import '../../../core/theme/app_tokens.dart';
 import '../../../core/widgets/app_buttons.dart';
 import '../../../core/widgets/app_cards.dart';
 import '../../../core/widgets/app_dialogs.dart';
 import '../../../core/widgets/app_inputs.dart';
+import '../../../core/widgets/app_studio_visuals.dart';
+import '../../../core/widgets/app_vfx_headers.dart';
+import '../../../core/widgets/payment_pickup_sheets.dart';
 
 /// Screen 14: Order Chat (`Order Chat — MMR-0241`)
 /// Shared cleanly by both Customer and Studio Admin roles.
@@ -58,235 +63,325 @@ class _OrderChatScreenState extends State<OrderChatScreen> {
     final quickReplies =
         store.isAdminMode ? _quickRepliesAdmin : _quickRepliesCustomer;
 
-    return Scaffold(
-      body: SafeArea(
-        child: MobileSafeBody(
-          child: Column(
+    final isDesktop = MediaQuery.sizeOf(context).width >= 900;
+
+    final threadAndComposer = Column(
+      children: [
+        // Message thread
+        Expanded(
+          child: ListView(
+            padding: AppBreakpoints.pagePadding(context),
             children: [
-              // Chat header
-              Container(
-                padding: const EdgeInsets.all(AppSpacing.md),
-                decoration: const BoxDecoration(
-                  color: AppColors.surface,
-                  border: Border(bottom: BorderSide(color: AppColors.border)),
-                ),
-                child: Column(
-                  children: [
-                    Row(
-                      children: [
-                        AppIconButton(
-                          icon: Icons.arrow_back,
-                          tooltip: 'Back',
-                          onPressed: () => context.canPop()
-                              ? context.pop()
-                              : context.go(
-                                  store.isAdminMode
-                                      ? '/admin/messages'
-                                      : '/orders',
-                                ),
-                        ),
-                        const SizedBox(width: AppSpacing.md),
-                        const MmrBrandMark(size: 34),
-                        const SizedBox(width: AppSpacing.sm + 2),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                store.isAdminMode
-                                    ? order.customerName
-                                    : 'MMR Printing',
-                                style: AppTypography.h3,
-                              ),
-                              Text(
-                                '${order.title} · ${order.orderCode}',
-                                style: AppTypography.bodySm,
-                              ),
-                            ],
-                          ),
-                        ),
-                        AppStatusBadge.fromOrderStatus(order.status),
-                      ],
-                    ),
-                    const SizedBox(height: AppSpacing.md),
-                    // Order summary strip
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: AppSpacing.md,
-                        vertical: AppSpacing.sm,
-                      ),
-                      decoration: BoxDecoration(
-                        color: AppColors.neutralBg,
-                        borderRadius: AppRadius.brSm,
-                        border: Border.all(color: AppColors.border),
-                      ),
-                      child: Row(
-                        children: [
-                          const Icon(
-                            Icons.local_mall_outlined,
-                            size: 16,
-                            color: AppColors.secondary,
-                          ),
-                          const SizedBox(width: AppSpacing.sm),
-                          Expanded(
-                            child: Text(
-                              '${order.specSummary} · ₱${order.pricePhp}',
-                              style: AppTypography.labelMd.copyWith(fontSize: 13),
-                            ),
-                          ),
-                          TextButton(
-                            onPressed: () {
-                              if (store.isAdminMode) {
-                                context.push('/admin/orders/${order.id}/proof');
-                              } else {
-                                final route = order.serviceType ==
-                                        PrintServiceType.threeDPrinting
-                                    ? '/designs/des_wave/preview-3d'
-                                    : '/designs/des_campus_tee/preview-tee';
-                                context.push(route);
-                              }
-                            },
-                            style: TextButton.styleFrom(
-                              padding: EdgeInsets.zero,
-                              minimumSize: Size.zero,
-                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                            ),
-                            child: const Text('View proof'),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
+              Center(
+                child: Padding(
+                  padding: const EdgeInsets.only(bottom: AppSpacing.md),
+                  child: Text('Today', style: AppTypography.bodySm),
                 ),
               ),
+              for (var i = 0; i < messages.length; i++) ...[
+                AppEntrance(
+                  index: i,
+                  offsetY: 8,
+                  child: _MessageBubble(
+                    message: messages[i],
+                    alignRight: store.isAdminMode
+                        ? messages[i].isFromStudio
+                        : !messages[i].isFromStudio,
+                    onApproveProof: () =>
+                        _confirmApproveProof(context, store, order),
+                    onRequestEdit: () {
+                      _messageController.text =
+                          'Could we adjust the print placement slightly?';
+                      showAppToast(
+                        context,
+                        'Drafted edit request in message box.',
+                      );
+                    },
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.md),
+              ],
+            ],
+          ),
+        ),
 
-              // Message thread
-              Expanded(
-                child: ListView(
-                  padding: const EdgeInsets.all(AppSpacing.lg),
-                  children: [
-                    Center(
-                      child: Padding(
-                        padding: const EdgeInsets.only(bottom: AppSpacing.md),
-                        child: Text('Today', style: AppTypography.bodySm),
+        // Quick attachments & reply chips + composer
+        Container(
+          padding: const EdgeInsets.fromLTRB(
+            AppSpacing.md,
+            AppSpacing.sm,
+            AppSpacing.md,
+            AppSpacing.md,
+          ),
+          decoration: const BoxDecoration(
+            color: AppColors.surface,
+            border: Border(top: BorderSide(color: AppColors.border)),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (!store.isAdminMode && !isDesktop)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+                  child: Row(
+                    children: [
+                      AppFilterChip(
+                        label: 'Upload file',
+                        icon: Icons.upload_file_outlined,
+                        selected: false,
+                        onTap: () => context.push('/print/add-file'),
                       ),
-                    ),
-                    for (final msg in messages) ...[
-                      _MessageBubble(
-                        message: msg,
-                        alignRight: store.isAdminMode
-                            ? msg.isFromStudio
-                            : !msg.isFromStudio,
-                        onApproveProof: () =>
-                            _confirmApproveProof(context, store, order),
-                        onRequestEdit: () {
-                          _messageController.text =
-                              'Could we adjust the print placement slightly?';
-                          showAppToast(
-                            context,
-                            'Drafted edit request in message box.',
-                          );
+                      const SizedBox(width: AppSpacing.sm),
+                      AppFilterChip(
+                        label: 'Saved designs',
+                        icon: Icons.folder_open_outlined,
+                        selected: false,
+                        onTap: () => context.go('/designs'),
+                      ),
+                    ],
+                  ),
+                ),
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: [
+                    for (final chip in quickReplies) ...[
+                      ActionChip(
+                        label: Text(
+                          chip,
+                          style: AppTypography.bodySm.copyWith(
+                            color: AppColors.primary,
+                          ),
+                        ),
+                        backgroundColor: AppColors.neutralBg,
+                        side: const BorderSide(color: AppColors.border),
+                        onPressed: () {
+                          if (chip == 'Send GCash QR') {
+                            showGcashPaymentSheet(context, order: order);
+                          } else {
+                            _send(store, chip);
+                          }
                         },
                       ),
-                      const SizedBox(height: AppSpacing.md),
+                      const SizedBox(width: AppSpacing.sm),
                     ],
                   ],
                 ),
               ),
-
-              // Quick attachments & reply chips + composer
-              Container(
-                padding: const EdgeInsets.fromLTRB(
-                  AppSpacing.md,
-                  AppSpacing.sm,
-                  AppSpacing.md,
-                  AppSpacing.md,
-                ),
-                decoration: const BoxDecoration(
-                  color: AppColors.surface,
-                  border: Border(top: BorderSide(color: AppColors.border)),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    if (!store.isAdminMode)
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: AppSpacing.sm),
-                        child: Row(
-                          children: [
-                            AppFilterChip(
-                              label: 'Upload file',
-                              icon: Icons.upload_file_outlined,
-                              selected: false,
-                              onTap: () => context.push('/print/add-file'),
-                            ),
-                            const SizedBox(width: AppSpacing.sm),
-                            AppFilterChip(
-                              label: 'Saved designs',
-                              icon: Icons.folder_open_outlined,
-                              selected: false,
-                              onTap: () => context.go('/designs'),
-                            ),
-                          ],
-                        ),
-                      ),
-                    SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      child: Row(
-                        children: [
-                          for (final chip in quickReplies) ...[
-                            ActionChip(
-                              label: Text(
-                                chip,
-                                style: AppTypography.bodySm.copyWith(
-                                  color: AppColors.primary,
-                                ),
-                              ),
-                              backgroundColor: AppColors.neutralBg,
-                              side: const BorderSide(color: AppColors.border),
-                              onPressed: () => _send(store, chip),
-                            ),
-                            const SizedBox(width: AppSpacing.sm),
-                          ],
-                        ],
+              const SizedBox(height: AppSpacing.sm),
+              Row(
+                children: [
+                  AppIconButton(
+                    icon: Icons.attach_file,
+                    tooltip: 'Attach file',
+                    onPressed: () => context.push('/print/add-file'),
+                  ),
+                  const SizedBox(width: AppSpacing.sm),
+                  Expanded(
+                    child: TextField(
+                      controller: _messageController,
+                      textInputAction: TextInputAction.send,
+                      onSubmitted: (v) => _send(store, v),
+                      decoration: InputDecoration(
+                        hintText: store.isAdminMode
+                            ? 'Message ${order.customerName}'
+                            : 'Message MMR Printing',
                       ),
                     ),
-                    const SizedBox(height: AppSpacing.sm),
-                    Row(
-                      children: [
-                        AppIconButton(
-                          icon: Icons.attach_file,
-                          tooltip: 'Attach file',
-                          onPressed: () => context.push('/print/add-file'),
-                        ),
-                        const SizedBox(width: AppSpacing.sm),
-                        Expanded(
-                          child: TextField(
-                            controller: _messageController,
-                            textInputAction: TextInputAction.send,
-                            onSubmitted: (v) => _send(store, v),
-                            decoration: InputDecoration(
-                              hintText: store.isAdminMode
-                                  ? 'Message ${order.customerName}'
-                                  : 'Message MMR Printing',
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: AppSpacing.sm),
-                        AppIconButton(
-                          icon: Icons.send,
-                          tooltip: 'Send',
-                          onPressed: () =>
-                              _send(store, _messageController.text),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
+                  ),
+                  const SizedBox(width: AppSpacing.sm),
+                  AppIconButton(
+                    icon: Icons.send,
+                    tooltip: 'Send',
+                    onPressed: () => _send(store, _messageController.text),
+                  ),
+                ],
               ),
             ],
           ),
         ),
+      ],
+    );
+
+    return Scaffold(
+      body: Column(
+        children: [
+          // Persistent Atmospheric Thread Header
+          MmrVfxHeader(
+            child: AdaptivePageContainer(
+              child: Row(
+                children: [
+                  MmrGlassIconButton(
+                    icon: Icons.arrow_back,
+                    tooltip: 'Back',
+                    onPressed: () => context.canPop()
+                        ? context.pop()
+                        : context.go(
+                            store.isAdminMode ? '/admin/messages' : '/orders',
+                          ),
+                  ),
+                  const SizedBox(width: AppSpacing.md),
+                  const MmrBrandMark(size: 34, onDark: true),
+                  const SizedBox(width: AppSpacing.sm + 2),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          store.isAdminMode
+                              ? order.customerName
+                              : 'MMR Printing',
+                          style: AppTypography.h3.copyWith(
+                            color: AppColors.surface,
+                          ),
+                        ),
+                        Text(
+                          '${order.title} · ${order.orderCode}',
+                          style: AppTypography.bodySm.copyWith(
+                            color: AppColors.vfxIce,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  AppStatusBadge.fromOrderStatus(order.status),
+                ],
+              ),
+            ),
+          ),
+
+          if (!isDesktop)
+            // Compact summary strip beneath header
+            Container(
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppSpacing.lg,
+                vertical: AppSpacing.sm + 2,
+              ),
+              decoration: const BoxDecoration(
+                color: AppColors.surface,
+                border: Border(bottom: BorderSide(color: AppColors.border)),
+              ),
+              child: Row(
+                children: [
+                  const Icon(
+                    Icons.local_mall_outlined,
+                    size: 16,
+                    color: AppColors.secondary,
+                  ),
+                  const SizedBox(width: AppSpacing.sm),
+                  Expanded(
+                    child: Text(
+                      '${order.specSummary} · ₱${order.pricePhp}',
+                      style: AppTypography.labelMd.copyWith(fontSize: 13),
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: () {
+                      if (store.isAdminMode) {
+                        context.push('/admin/orders/${order.id}/proof');
+                      } else {
+                        final route = order.serviceType ==
+                                PrintServiceType.threeDPrinting
+                            ? '/designs/des_wave/preview-3d'
+                            : '/designs/des_campus_tee/preview-tee';
+                        context.push(route);
+                      }
+                    },
+                    style: TextButton.styleFrom(
+                      padding: EdgeInsets.zero,
+                      minimumSize: Size.zero,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                    child: const Text('View proof'),
+                  ),
+                ],
+              ),
+            ),
+
+          Expanded(
+            child: isDesktop
+                ? Row(
+                    children: [
+                      // Left Desktop Order Context Panel
+                      Container(
+                        width: 320,
+                        decoration: const BoxDecoration(
+                          color: AppColors.surface,
+                          border: Border(
+                            right: BorderSide(color: AppColors.border),
+                          ),
+                        ),
+                        child: ListView(
+                          padding: const EdgeInsets.all(AppSpacing.xl),
+                          children: [
+                            AppMediaSlot(
+                              icon: order.serviceType ==
+                                      PrintServiceType.threeDPrinting
+                                  ? Icons.view_in_ar_outlined
+                                  : Icons.checkroom_outlined,
+                              caption: order.title,
+                              height: 156,
+                              badgeText: order.orderCode,
+                            ),
+                            const SizedBox(height: AppSpacing.lg),
+                            Text(order.title, style: AppTypography.h2),
+                            const SizedBox(height: 2),
+                            Text(
+                              '${order.specSummary} · ₱${order.pricePhp}',
+                              style: AppTypography.bodyMd.copyWith(
+                                fontFeatures: AppTypography.tabular,
+                              ),
+                            ),
+                            const SizedBox(height: AppSpacing.md),
+                            AppOrderTrackerBar(status: order.status),
+                            const Divider(height: AppSpacing.xl),
+                            AppButton(
+                              label: 'View proof',
+                              tone: AppButtonTone.secondary,
+                              leadingIcon: Icons.visibility_outlined,
+                              compact: true,
+                              onPressed: () {
+                                if (store.isAdminMode) {
+                                  context.push('/admin/orders/${order.id}/proof');
+                                } else {
+                                  final route = order.serviceType ==
+                                          PrintServiceType.threeDPrinting
+                                      ? '/designs/des_wave/preview-3d'
+                                      : '/designs/des_campus_tee/preview-tee';
+                                  context.push(route);
+                                }
+                              },
+                            ),
+                            const SizedBox(height: AppSpacing.sm),
+                            AppButton(
+                              label: 'Pay via GCash QR',
+                              tone: AppButtonTone.accent,
+                              leadingIcon: Icons.qr_code_2,
+                              compact: true,
+                              onPressed: () =>
+                                  showGcashPaymentSheet(context, order: order),
+                            ),
+                            if (!store.isAdminMode) ...[
+                              const SizedBox(height: AppSpacing.sm),
+                              AppButton(
+                                label: 'Upload print file',
+                                tone: AppButtonTone.secondary,
+                                leadingIcon: Icons.upload_file_outlined,
+                                compact: true,
+                                onPressed: () =>
+                                    context.push('/print/add-file'),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                      // Right Live Thread + Composer
+                      Expanded(child: threadAndComposer),
+                    ],
+                  )
+                : threadAndComposer,
+          ),
+        ],
       ),
     );
   }
@@ -356,10 +451,11 @@ class _MessageBubble extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const AppMediaSlot(
-                      icon: Icons.checkroom_outlined,
-                      caption: 'Proof v2 · Front print on black tee',
-                      height: 112,
+                    const ApparelMockupCanvas(
+                      shirtColorName: 'Jet Black',
+                      placement: 'Chest',
+                      side: 'Front',
+                      height: 132,
                       badgeText: 'Proof v2',
                     ),
                     const SizedBox(height: AppSpacing.sm),

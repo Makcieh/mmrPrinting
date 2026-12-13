@@ -21,13 +21,11 @@ import '../../features/new_print/views/new_print_quote_screen.dart';
 import '../../features/new_print/views/new_print_service_screen.dart';
 import '../../features/orders/views/order_statuses_screen.dart';
 import '../../features/shop/views/ready_made_shop_screen.dart';
+import '../motion/app_motion_widgets.dart';
 import '../theme/app_tokens.dart';
 import 'app_shells.dart';
 
-/// Centralized page transition hook.
-///
-/// PHASE 2 (Claude Opus 5.5): Upgrade route transitions (shared-axis, slide+fade,
-/// spring curves) in this single helper to animate navigation across all 20 screens.
+/// Centralized horizontal shared-axis transition used across all 20 screens.
 CustomTransitionPage<void> buildAppPage({
   required GoRouterState state,
   required Widget child,
@@ -35,14 +33,9 @@ CustomTransitionPage<void> buildAppPage({
   return CustomTransitionPage<void>(
     key: state.pageKey,
     child: child,
-    transitionDuration: AppMotion.fast,
+    transitionDuration: AppMotion.normal,
     reverseTransitionDuration: AppMotion.fast,
-    transitionsBuilder: (context, animation, secondaryAnimation, child) {
-      return FadeTransition(
-        opacity: CurveTween(curve: AppMotion.standardCurve).animate(animation),
-        child: child,
-      );
-    },
+    transitionsBuilder: mmrSharedAxisTransition,
   );
 }
 

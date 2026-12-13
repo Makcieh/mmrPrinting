@@ -3,10 +3,12 @@ import 'package:go_router/go_router.dart';
 
 import '../../../../data/repositories/mmr_store.dart';
 import '../../../../domain/models/models.dart';
+import '../../../core/layout/app_breakpoints.dart';
 import '../../../core/theme/app_tokens.dart';
 import '../../../core/widgets/app_buttons.dart';
 import '../../../core/widgets/app_cards.dart';
 import '../../../core/widgets/app_inputs.dart';
+import '../../../core/widgets/app_vfx_headers.dart';
 
 /// Screen 07: New Print — Step 1 (`New Print — Service`)
 class NewPrintServiceScreen extends StatelessWidget {
@@ -18,51 +20,74 @@ class NewPrintServiceScreen extends StatelessWidget {
     final selected = store.quoteDraft.serviceType;
 
     return Scaffold(
-      body: SafeArea(
-        child: MobileSafeBody(
-          child: ListView(
-            padding: const EdgeInsets.all(AppSpacing.lg),
-            children: [
-              Row(
+      body: MobileSafeBody(
+        child: Column(
+          children: [
+            MmrVfxHeader(
+              child: AdaptivePageContainer(
+                maxWidth: 960,
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (AppBreakpoints.isCompact(context)) ...[
+                      MmrGlassIconButton(
+                        icon: Icons.arrow_back,
+                        tooltip: 'Home',
+                        onPressed: () => context.go('/home'),
+                      ),
+                      const SizedBox(width: AppSpacing.md),
+                    ],
+                    const Expanded(
+                      child: AppStepProgressHeader(currentStep: 1, onDark: true),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            Expanded(
+              child: ListView(
+                padding: AppBreakpoints.pagePadding(context),
                 children: [
-                  AppIconButton(
-                    icon: Icons.arrow_back,
-                    tooltip: 'Home',
-                    onPressed: () => context.go('/home'),
-                  ),
-                  const SizedBox(width: AppSpacing.md),
-                  const Expanded(
-                    child: AppStepProgressHeader(currentStep: 1),
-                  ),
-                ],
-              ),
-              const SizedBox(height: AppSpacing.xl),
-              Text('What are you printing?', style: AppTypography.h1),
-              const SizedBox(height: AppSpacing.xs),
-              Text(
-                'Choose a service to see the files and details we need for your quote.',
-                style: AppTypography.bodyMd,
-              ),
-              const SizedBox(height: AppSpacing.xl),
+                  AdaptivePageContainer(
+                    maxWidth: 960,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('What are you printing?', style: AppTypography.h1),
+                        const SizedBox(height: AppSpacing.xs),
+                        Text(
+                          'Choose a service to see the files and details we need for your quote.',
+                          style: AppTypography.bodyMd,
+                        ),
+                        const SizedBox(height: AppSpacing.xl),
 
-              _ServiceChoiceCard(
-                title: '3D Printing',
-                subtitle: 'STL or 3MF · Models & parts',
-                icon: Icons.view_in_ar_outlined,
-                selected: selected == PrintServiceType.threeDPrinting,
-                onTap: () =>
-                    store.selectQuoteService(PrintServiceType.threeDPrinting),
-              ),
-              const SizedBox(height: AppSpacing.md),
-              _ServiceChoiceCard(
-                title: 'T-shirt Printing',
-                subtitle: 'PNG or PDF · Custom apparel',
-                icon: Icons.checkroom_outlined,
-                selected: selected == PrintServiceType.tshirtPrinting,
-                onTap: () =>
-                    store.selectQuoteService(PrintServiceType.tshirtPrinting),
-              ),
-              const SizedBox(height: AppSpacing.lg),
+                        AdaptiveResponsiveRows(
+                          twoColumnMinWidth: 640,
+                          spacing: AppSpacing.md,
+                          children: [
+                            _ServiceChoiceCard(
+                              title: '3D Printing',
+                              subtitle: 'STL or 3MF · Models & parts',
+                              icon: Icons.view_in_ar_outlined,
+                              selected:
+                                  selected == PrintServiceType.threeDPrinting,
+                              onTap: () => store.selectQuoteService(
+                                PrintServiceType.threeDPrinting,
+                              ),
+                            ),
+                            _ServiceChoiceCard(
+                              title: 'T-shirt Printing',
+                              subtitle: 'PNG or PDF · Custom apparel',
+                              icon: Icons.checkroom_outlined,
+                              selected:
+                                  selected == PrintServiceType.tshirtPrinting,
+                              onTap: () => store.selectQuoteService(
+                                PrintServiceType.tshirtPrinting,
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: AppSpacing.lg),
 
               // Need design help card
               AppCard(
@@ -121,8 +146,13 @@ class NewPrintServiceScreen extends StatelessWidget {
                   style: AppTypography.bodySm,
                 ),
               ),
-            ],
-          ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
         ),
       ),
     );

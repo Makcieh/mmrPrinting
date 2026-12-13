@@ -1,18 +1,53 @@
 import { Hono } from 'hono';
 import { cors } from 'hono/cors';
 
-type AppEnv = {
-  Bindings: Env;
+import {
+  extractBearerToken,
+  hashPassword,
+  SessionPayload,
+  signSessionToken,
+  verifyPassword,
+  verifySessionToken,
+} from './auth';
+
+type WorkerEnv = Env & {
+  SESSION_SECRET?: string;
 };
 
+type AppEnv = {
+  Bindings: WorkerEnv;
+  Variables: {
+    session: SessionPayload | null;
+  };
+};
+
+interface UserRow {
+  id: string;
+  full_name: string;
+  email: string;
+  password_hash: string;
+  role: 'customer' | 'admin';
+  customer_tag: string | null;
+}
+
 const app = new Hono<AppEnv>();
+
+function getSigningSecret(env: WorkerEnv): string {
+  if (env.SESSION_SECRET && env.SESSION_SECRET.length >= 16) {
+    return env.SESSION_SECRET;
+  }
+  if (env.APP_ENV === 'development') {
+    return 'mmr-local-dev-only-session-key-change-via-wrangler-secret';
+  }
+  throw new Error('SESSION_SECRET Wrangler secret must be configured in production.');
+}
 
 app.use(
   '/api/*',
   cors({
     origin: '*',
     allowMethods: ['GET', 'POST', 'PATCH', 'PUT', 'DELETE', 'OPTIONS'],
-    allowHeaders: ['Content-Type', 'Authorization'],
+    allowHeaders: ['Content-Type', 'Authorization', 'X-File-Name'],
   }),
 );
 
@@ -31,6 +66,18 @@ app.use('/api/*', async (c, next) => {
   );
 });
 
+// Optional Bearer token verification attached to request context
+app.use('/api/*', async (c, next) => {
+  const token = extractBearerToken(c.req.header('authorization'));
+  if (token) {
+    const payload = await verifySessionToken(token, getSigningSecret(c.env));
+    c.set('session', payload);
+  } else {
+    c.set('session', null);
+  }
+  await next();
+});
+
 app.get('/api/health', (c) => {
   return c.json({
     ok: true,
@@ -41,39 +88,77 @@ app.get('/api/health', (c) => {
 });
 
 // ---------------------------------------------------------------------------
-// Auth (Lightweight session flow ready for production JWT/Passkey upgrade)
+// Auth: Sign In, Sign Up, and Session Restore (/api/auth/me)
 // ---------------------------------------------------------------------------
 app.post('/api/auth/sign-in', async (c) => {
   const body = await c.req.json<{ email?: string; password?: string }>();
   const email = (body.email ?? '').trim().toLowerCase();
+  const password = body.password ?? '';
+
   if (!email) {
     return c.json({ error: 'Email is required.' }, 400);
   }
 
   const user = await c.env.DB.prepare(
-    'SELECT id, full_name, email, role, customer_tag FROM users WHERE lower(email) = ?',
+    'SELECT id, full_name, email, password_hash, role, customer_tag FROM users WHERE lower(email) = ?',
   )
     .bind(email)
-    .first();
+    .first<UserRow>();
 
   if (!user) {
-    return c.json({ error: 'Account not found. Try signing up or using a demo account.' }, 401);
+    return c.json(
+      { error: 'Account not found. Try signing up or using michael@example.com.' },
+      401,
+    );
   }
 
+  const valid = await verifyPassword(
+    password,
+    user.password_hash,
+    c.env.APP_ENV === 'development',
+  );
+  if (!valid) {
+    return c.json({ error: 'Invalid email or password.' }, 401);
+  }
+
+  const token = await signSessionToken(
+    {
+      sub: user.id,
+      email: user.email,
+      fullName: user.full_name,
+      role: user.role,
+      customerTag: user.customer_tag ?? 'Customer',
+    },
+    getSigningSecret(c.env),
+  );
+
   return c.json({
-    token: `mmr_${crypto.randomUUID()}`,
-    user,
+    token,
+    user: {
+      id: user.id,
+      full_name: user.full_name,
+      email: user.email,
+      role: user.role,
+      customer_tag: user.customer_tag ?? 'Customer',
+    },
   });
 });
 
 app.post('/api/auth/sign-up', async (c) => {
-  const body = await c.req.json<{ fullName?: string; email?: string; password?: string }>();
+  const body = await c.req.json<{
+    fullName?: string;
+    email?: string;
+    password?: string;
+  }>();
   const fullName = (body.fullName ?? '').trim();
   const email = (body.email ?? '').trim().toLowerCase();
   const password = body.password ?? '';
 
   if (!fullName || !email || password.length < 6) {
-    return c.json({ error: 'Full name, valid email, and password (6+ chars) are required.' }, 400);
+    return c.json(
+      { error: 'Full name, valid email, and password (6+ chars) are required.' },
+      400,
+    );
   }
 
   const id = `usr_${crypto.randomUUID().slice(0, 8)}`;
@@ -89,9 +174,20 @@ app.post('/api/auth/sign-up', async (c) => {
     return c.json({ error: 'An account with this email already exists.' }, 409);
   }
 
+  const token = await signSessionToken(
+    {
+      sub: id,
+      email,
+      fullName,
+      role: 'customer',
+      customerTag: 'New customer',
+    },
+    getSigningSecret(c.env),
+  );
+
   return c.json(
     {
-      token: `mmr_${crypto.randomUUID()}`,
+      token,
       user: {
         id,
         full_name: fullName,
@@ -104,8 +200,59 @@ app.post('/api/auth/sign-up', async (c) => {
   );
 });
 
+app.get('/api/auth/me', (c) => {
+  const session = c.get('session');
+  if (!session) {
+    return c.json({ error: 'Not authenticated.' }, 401);
+  }
+  return c.json({
+    user: {
+      id: session.sub,
+      full_name: session.fullName,
+      email: session.email,
+      role: session.role,
+      customer_tag: session.customerTag,
+    },
+  });
+});
+
 // ---------------------------------------------------------------------------
-// Ready-Made Shop Catalog
+// Single-Call Bootstrap Hydration (Shop + Designs + Orders + Messages)
+// ---------------------------------------------------------------------------
+app.get('/api/bootstrap', async (c) => {
+  const session = c.get('session');
+  const userId = session?.sub ?? c.req.query('userId') ?? 'usr_michael';
+
+  const [shopRes, designsRes, ordersRes, messagesRes] = await c.env.DB.batch([
+    c.env.DB.prepare(
+      'SELECT * FROM shop_products WHERE is_live = 1 ORDER BY created_at DESC',
+    ),
+    c.env.DB.prepare(
+      'SELECT * FROM saved_designs WHERE user_id = ? ORDER BY created_at DESC',
+    ).bind(userId),
+    c.env.DB.prepare('SELECT * FROM orders ORDER BY updated_at DESC'),
+    c.env.DB.prepare('SELECT * FROM order_messages ORDER BY created_at ASC'),
+  ]);
+
+  return c.json({
+    user: session
+      ? {
+          id: session.sub,
+          full_name: session.fullName,
+          email: session.email,
+          role: session.role,
+          customer_tag: session.customerTag,
+        }
+      : null,
+    shopProducts: shopRes.results,
+    designs: designsRes.results,
+    orders: ordersRes.results,
+    messages: messagesRes.results,
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Ready-Made Shop Catalog & Checkout
 // ---------------------------------------------------------------------------
 app.get('/api/shop/products', async (c) => {
   const service = c.req.query('service');
@@ -124,7 +271,9 @@ app.get('/api/shop/products', async (c) => {
     binds.push(category);
   }
   if (query && query.trim().length > 0) {
-    clauses.push('(lower(title) LIKE ? OR lower(category) LIKE ? OR lower(material_spec) LIKE ?)');
+    clauses.push(
+      '(lower(title) LIKE ? OR lower(category) LIKE ? OR lower(material_spec) LIKE ?)',
+    );
     const pattern = `%${query.trim().toLowerCase()}%`;
     binds.push(pattern, pattern, pattern);
   }
@@ -132,6 +281,95 @@ app.get('/api/shop/products', async (c) => {
   const sql = `SELECT * FROM shop_products WHERE ${clauses.join(' AND ')} ORDER BY created_at DESC`;
   const result = await c.env.DB.prepare(sql).bind(...binds).all();
   return c.json({ items: result.results });
+});
+
+app.post('/api/shop/checkout', async (c) => {
+  const session = c.get('session');
+  const body = await c.req.json<{
+    items?: Array<{ productId: string; quantity: number }>;
+    customerName?: string;
+  }>();
+
+  const items = body.items ?? [];
+  if (items.length === 0) {
+    return c.json({ error: 'Cart items are required.' }, 400);
+  }
+
+  const allProducts = await c.env.DB.prepare(
+    'SELECT * FROM shop_products WHERE is_live = 1',
+  ).all<{
+    id: string;
+    title: string;
+    service_type: string;
+    price_php: number;
+  }>();
+  const productMap = new Map(allProducts.results.map((p) => [p.id, p]));
+
+  let totalQty = 0;
+  let totalPhp = 0;
+  let firstProduct: {
+    id: string;
+    title: string;
+    service_type: string;
+    price_php: number;
+  } | null = null;
+
+  for (const item of items) {
+    const product = productMap.get(item.productId);
+    if (!product) continue;
+    const qty = Math.max(1, Math.round(item.quantity));
+    firstProduct ??= product;
+    totalQty += qty;
+    totalPhp += product.price_php * qty;
+  }
+
+  if (!firstProduct || totalQty === 0) {
+    return c.json({ error: 'No valid products found in checkout bag.' }, 400);
+  }
+
+  const numericCode = String(250 + Math.floor(Math.random() * 700));
+  const id = `ord_${crypto.randomUUID().slice(0, 8)}`;
+  const orderCode = `MMR-${numericCode}`;
+  const title =
+    totalQty === 1
+      ? firstProduct.title
+      : `${firstProduct.title} + ${totalQty - 1} more`;
+  const userId = session?.sub ?? 'usr_michael';
+  const customerName = session?.fullName ?? body.customerName ?? 'Michael A.';
+
+  await c.env.DB.batch([
+    c.env.DB.prepare(
+      `INSERT INTO orders (
+        id, order_code, user_id, customer_name, customer_badge, title, service_type,
+        spec_summary, quantity, price_php, status, status_label, eta_or_note, pickup_code
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'quoted', 'Quoted', 'Ready-made order received · Apokon pickup', ?)`,
+    ).bind(
+      id,
+      orderCode,
+      userId,
+      customerName,
+      session?.customerTag ?? 'Repeat buyer',
+      title,
+      firstProduct.service_type,
+      `${totalQty} ${totalQty === 1 ? 'item' : 'items'} · Ready-made shop`,
+      totalQty,
+      totalPhp,
+      `#${numericCode}`,
+    ),
+    c.env.DB.prepare(
+      `INSERT INTO order_messages (id, order_id, sender_role, sender_name, body)
+       VALUES (?, ?, 'studio', 'MMR Printing', ?)`,
+    ).bind(
+      `msg_${crypto.randomUUID().slice(0, 8)}`,
+      id,
+      `Thanks for ordering ${title} (₱${totalPhp})! We will message you when your items are ready for Apokon pickup.`,
+    ),
+  ]);
+
+  const created = await c.env.DB.prepare('SELECT * FROM orders WHERE id = ?')
+    .bind(id)
+    .first();
+  return c.json({ item: created }, 201);
 });
 
 app.post('/api/admin/shop/products', async (c) => {
@@ -144,12 +382,21 @@ app.post('/api/admin/shop/products', async (c) => {
     photoPreset?: string;
   }>();
 
-  if (!body.title?.trim() || !body.category?.trim() || !body.pricePhp || body.pricePhp <= 0) {
-    return c.json({ error: 'Design title, category, and positive price are required.' }, 400);
+  if (
+    !body.title?.trim() ||
+    !body.category?.trim() ||
+    !body.pricePhp ||
+    body.pricePhp <= 0
+  ) {
+    return c.json(
+      { error: 'Design title, category, and positive price are required.' },
+      400,
+    );
   }
 
   const id = `prod_${crypto.randomUUID().slice(0, 8)}`;
-  const serviceType = body.serviceType === '3d_printing' ? '3d_printing' : 'tshirt_printing';
+  const serviceType =
+    body.serviceType === '3d_printing' ? '3d_printing' : 'tshirt_printing';
 
   await c.env.DB.prepare(
     `INSERT INTO shop_products
@@ -167,15 +414,20 @@ app.post('/api/admin/shop/products', async (c) => {
     )
     .run();
 
-  const created = await c.env.DB.prepare('SELECT * FROM shop_products WHERE id = ?').bind(id).first();
+  const created = await c.env.DB.prepare(
+    'SELECT * FROM shop_products WHERE id = ?',
+  )
+    .bind(id)
+    .first();
   return c.json({ item: created }, 201);
 });
 
 // ---------------------------------------------------------------------------
-// Saved Designs & R2 File Uploads
+// Saved Designs & Streaming R2 File Uploads
 // ---------------------------------------------------------------------------
 app.get('/api/designs', async (c) => {
-  const userId = c.req.query('userId') ?? 'usr_michael';
+  const session = c.get('session');
+  const userId = session?.sub ?? c.req.query('userId') ?? 'usr_michael';
   const result = await c.env.DB.prepare(
     'SELECT * FROM saved_designs WHERE user_id = ? ORDER BY created_at DESC',
   )
@@ -185,6 +437,7 @@ app.get('/api/designs', async (c) => {
 });
 
 app.post('/api/designs', async (c) => {
+  const session = c.get('session');
   const body = await c.req.json<{
     userId?: string;
     title?: string;
@@ -204,7 +457,8 @@ app.post('/api/designs', async (c) => {
   }
 
   const id = `des_${crypto.randomUUID().slice(0, 8)}`;
-  const serviceType = body.serviceType === 'tshirt_printing' ? 'tshirt_printing' : '3d_printing';
+  const serviceType =
+    body.serviceType === 'tshirt_printing' ? 'tshirt_printing' : '3d_printing';
   const is3d = serviceType === '3d_printing';
 
   await c.env.DB.prepare(
@@ -215,13 +469,15 @@ app.post('/api/designs', async (c) => {
   )
     .bind(
       id,
-      body.userId ?? 'usr_michael',
+      session?.sub ?? body.userId ?? 'usr_michael',
       body.title.trim(),
       serviceType,
       body.fileFormat ?? (is3d ? 'STL' : 'PNG'),
-      body.specSummary ?? (is3d ? 'STL · 96 × 72 × 84 mm' : 'PNG · 300 DPI · DTF Print'),
+      body.specSummary ??
+        (is3d ? 'STL · 96 × 72 × 84 mm' : 'PNG · 300 DPI · DTF Print'),
       body.materialOrFabric ?? (is3d ? 'PLA+' : '100% Cotton'),
-      body.dimensionsOrDpi ?? (is3d ? '96 × 72 × 84 mm' : '300 DPI · Transparent background'),
+      body.dimensionsOrDpi ??
+        (is3d ? '96 × 72 × 84 mm' : '300 DPI · Transparent background'),
       body.fileSizeLabel ?? '3.8 MB',
       body.colorOption ?? (is3d ? 'Ice Blue PLA' : 'Jet Black'),
       body.placement ?? (is3d ? null : 'Chest'),
@@ -231,29 +487,38 @@ app.post('/api/designs', async (c) => {
     )
     .run();
 
-  const created = await c.env.DB.prepare('SELECT * FROM saved_designs WHERE id = ?').bind(id).first();
+  const created = await c.env.DB.prepare(
+    'SELECT * FROM saved_designs WHERE id = ?',
+  )
+    .bind(id)
+    .first();
   return c.json({ item: created }, 201);
 });
 
 app.put('/api/designs/:id/file', async (c) => {
   const id = c.req.param('id');
-  const contentType = c.req.header('content-type') ?? 'application/octet-stream';
-  const key = `designs/${id}/${crypto.randomUUID()}`;
+  const contentType =
+    c.req.header('content-type') ?? 'application/octet-stream';
+  const rawName = c.req.header('x-file-name') ?? 'upload.bin';
+  const safeName = rawName.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 80);
+  const key = `designs/${id}/${crypto.randomUUID().slice(0, 8)}-${safeName}`;
 
-  // Stream request body directly into R2 without buffering in Worker memory
   if (!c.req.raw.body) {
     return c.json({ error: 'File stream body is required.' }, 400);
   }
 
+  // Stream request body directly into R2 without buffering in Worker memory
   await c.env.DESIGN_BUCKET.put(key, c.req.raw.body, {
     httpMetadata: { contentType },
   });
 
-  await c.env.DB.prepare('UPDATE saved_designs SET r2_object_key = ? WHERE id = ?')
+  await c.env.DB.prepare(
+    'UPDATE saved_designs SET r2_object_key = ? WHERE id = ?',
+  )
     .bind(key, id)
     .run();
 
-  return c.json({ ok: true, key });
+  return c.json({ ok: true, key, fileUrl: `/api/files/${key}` });
 });
 
 app.get('/api/files/:key{.+}', async (c) => {
@@ -266,6 +531,8 @@ app.get('/api/files/:key{.+}', async (c) => {
   const headers = new Headers();
   object.writeHttpMetadata(headers);
   headers.set('etag', object.httpEtag);
+  headers.set('cache-control', 'public, max-age=3600');
+  headers.set('access-control-allow-origin', '*');
   return new Response(object.body, { headers });
 });
 
@@ -289,7 +556,9 @@ app.get('/api/orders', async (c) => {
   }
 
   const where = clauses.length > 0 ? `WHERE ${clauses.join(' AND ')}` : '';
-  const result = await c.env.DB.prepare(`SELECT * FROM orders ${where} ORDER BY updated_at DESC`)
+  const result = await c.env.DB.prepare(
+    `SELECT * FROM orders ${where} ORDER BY updated_at DESC`,
+  )
     .bind(...binds)
     .all();
 
@@ -297,6 +566,7 @@ app.get('/api/orders', async (c) => {
 });
 
 app.post('/api/orders', async (c) => {
+  const session = c.get('session');
   const body = await c.req.json<{
     userId?: string;
     customerName?: string;
@@ -316,8 +586,13 @@ app.post('/api/orders', async (c) => {
   const id = `ord_${crypto.randomUUID().slice(0, 8)}`;
   const orderCode = `MMR-${numericCode}`;
   const quantity = Math.max(1, Math.round(body.quantity ?? 1));
-  const serviceType = body.serviceType === '3d_printing' ? '3d_printing' : 'tshirt_printing';
-  const pricePhp = Math.round(body.pricePhp ?? (serviceType === '3d_printing' ? 299 * quantity : 349 * quantity));
+  const serviceType =
+    body.serviceType === '3d_printing' ? '3d_printing' : 'tshirt_printing';
+  const pricePhp = Math.round(
+    body.pricePhp ??
+      (serviceType === '3d_printing' ? 299 * quantity : 349 * quantity),
+  );
+  const customerName = session?.fullName ?? body.customerName ?? 'Michael A.';
 
   await c.env.DB.prepare(
     `INSERT INTO orders (
@@ -328,9 +603,9 @@ app.post('/api/orders', async (c) => {
     .bind(
       id,
       orderCode,
-      body.userId ?? 'usr_michael',
-      body.customerName ?? 'Michael A.',
-      'Repeat buyer',
+      session?.sub ?? body.userId ?? 'usr_michael',
+      customerName,
+      session?.customerTag ?? 'Repeat buyer',
       body.title.trim(),
       serviceType,
       body.specSummary ?? `${quantity}× Custom Print`,
@@ -345,11 +620,18 @@ app.post('/api/orders', async (c) => {
       `INSERT INTO order_messages (id, order_id, sender_role, sender_name, body)
        VALUES (?, ?, 'customer', ?, ?)`,
     )
-      .bind(`msg_${crypto.randomUUID().slice(0, 8)}`, id, body.customerName ?? 'Michael A.', body.initialMessage.trim())
+      .bind(
+        `msg_${crypto.randomUUID().slice(0, 8)}`,
+        id,
+        customerName,
+        body.initialMessage.trim(),
+      )
       .run();
   }
 
-  const created = await c.env.DB.prepare('SELECT * FROM orders WHERE id = ?').bind(id).first();
+  const created = await c.env.DB.prepare('SELECT * FROM orders WHERE id = ?')
+    .bind(id)
+    .first();
   return c.json({ item: created }, 201);
 });
 
@@ -360,6 +642,7 @@ app.patch('/api/orders/:id/status', async (c) => {
     assignedStation?: string;
     printSubstage?: string;
     printProgressPct?: number;
+    layerProgressLabel?: string;
     proofNote?: string;
     preflightChecks?: boolean[];
     qcChecks?: boolean[];
@@ -373,7 +656,8 @@ app.patch('/api/orders/:id/status', async (c) => {
     completed: 'Picked up',
   };
 
-  const nextStatus = body.status && statusLabels[body.status] ? body.status : undefined;
+  const nextStatus =
+    body.status && statusLabels[body.status] ? body.status : undefined;
 
   const updates: string[] = ["updated_at = datetime('now')"];
   const binds: unknown[] = [];
@@ -394,6 +678,10 @@ app.patch('/api/orders/:id/status', async (c) => {
     updates.push('print_progress_pct = ?');
     binds.push(Math.max(0, Math.min(100, Math.round(body.printProgressPct))));
   }
+  if (typeof body.layerProgressLabel === 'string') {
+    updates.push('layer_progress_label = ?');
+    binds.push(body.layerProgressLabel);
+  }
   if (typeof body.proofNote === 'string') {
     updates.push('proof_note = ?');
     binds.push(body.proofNote);
@@ -408,9 +696,13 @@ app.patch('/api/orders/:id/status', async (c) => {
   }
 
   binds.push(id);
-  await c.env.DB.prepare(`UPDATE orders SET ${updates.join(', ')} WHERE id = ?`).bind(...binds).run();
+  await c.env.DB.prepare(`UPDATE orders SET ${updates.join(', ')} WHERE id = ?`)
+    .bind(...binds)
+    .run();
 
-  const updated = await c.env.DB.prepare('SELECT * FROM orders WHERE id = ?').bind(id).first();
+  const updated = await c.env.DB.prepare('SELECT * FROM orders WHERE id = ?')
+    .bind(id)
+    .first();
   if (!updated) {
     return c.json({ error: 'Order not found.' }, 404);
   }
@@ -431,6 +723,7 @@ app.get('/api/orders/:id/messages', async (c) => {
 });
 
 app.post('/api/orders/:id/messages', async (c) => {
+  const session = c.get('session');
   const orderId = c.req.param('id');
   const body = await c.req.json<{
     senderRole?: 'customer' | 'studio';
@@ -444,7 +737,9 @@ app.post('/api/orders/:id/messages', async (c) => {
 
   const id = `msg_${crypto.randomUUID().slice(0, 8)}`;
   const senderRole = body.senderRole === 'studio' ? 'studio' : 'customer';
-  const senderName = body.senderName?.trim() || (senderRole === 'studio' ? 'MMR Printing' : 'Michael A.');
+  const senderName =
+    body.senderName?.trim() ||
+    (senderRole === 'studio' ? 'MMR Printing' : session?.fullName ?? 'Michael A.');
 
   await c.env.DB.prepare(
     `INSERT INTO order_messages (id, order_id, sender_role, sender_name, body)
@@ -453,42 +748,34 @@ app.post('/api/orders/:id/messages', async (c) => {
     .bind(id, orderId, senderRole, senderName, body.body.trim())
     .run();
 
-  const created = await c.env.DB.prepare('SELECT * FROM order_messages WHERE id = ?').bind(id).first();
+  const created = await c.env.DB.prepare(
+    'SELECT * FROM order_messages WHERE id = ?',
+  )
+    .bind(id)
+    .first();
   return c.json({ item: created }, 201);
 });
 
 app.post('/api/orders/:id/approve-proof', async (c) => {
   const orderId = c.req.param('id');
 
-  await c.env.DB.prepare(
-    "UPDATE orders SET status = 'printing', status_label = 'Printing', updated_at = datetime('now') WHERE id = ?",
-  )
+  await c.env.DB.batch([
+    c.env.DB.prepare(
+      "UPDATE orders SET status = 'printing', status_label = 'Printing', updated_at = datetime('now') WHERE id = ?",
+    ).bind(orderId),
+    c.env.DB.prepare(
+      'UPDATE order_messages SET proof_approved = 1 WHERE order_id = ? AND proof_card_title IS NOT NULL',
+    ).bind(orderId),
+    c.env.DB.prepare(
+      `INSERT INTO order_messages (id, order_id, sender_role, sender_name, body)
+       VALUES (?, ?, 'studio', 'MMR Printing', 'Proof approved! Your order has moved into the printing queue.')`,
+    ).bind(`msg_${crypto.randomUUID().slice(0, 8)}`, orderId),
+  ]);
+
+  const updated = await c.env.DB.prepare('SELECT * FROM orders WHERE id = ?')
     .bind(orderId)
-    .run();
-
-  await c.env.DB.prepare(
-    'UPDATE order_messages SET proof_approved = 1 WHERE order_id = ? AND proof_card_title IS NOT NULL',
-  )
-    .bind(orderId)
-    .run();
-
-  await c.env.DB.prepare(
-    `INSERT INTO order_messages (id, order_id, sender_role, sender_name, body)
-     VALUES (?, ?, 'studio', 'MMR Printing', 'Proof approved! Your order has moved into the printing queue.')`,
-  )
-    .bind(`msg_${crypto.randomUUID().slice(0, 8)}`, orderId)
-    .run();
-
-  const updated = await c.env.DB.prepare('SELECT * FROM orders WHERE id = ?').bind(orderId).first();
+    .first();
   return c.json({ item: updated });
 });
-
-async function hashPassword(password: string): Promise<string> {
-  const data = new TextEncoder().encode(password);
-  const digest = await crypto.subtle.digest('SHA-256', data);
-  return Array.from(new Uint8Array(digest))
-    .map((b) => b.toString(16).padStart(2, '0'))
-    .join('');
-}
 
 export default app;

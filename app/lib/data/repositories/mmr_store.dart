@@ -1,17 +1,39 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
 import 'package:flutter/widgets.dart';
 
 import '../../domain/models/models.dart';
+import '../../domain/services/stl_mesh_parser.dart';
 import '../services/cloudflare_api_client.dart';
+import '../services/platform_storage.dart';
 
-/// Central reactive application store backed by optimistic local state and
-/// optional live synchronization with the Cloudflare Workers API.
+/// Central reactive application store with:
+/// - Optimistic instant UI updates across all 20 screens
+/// - Persistent session + Cloudflare Worker URL in browser localStorage
+/// - Live Cloudflare D1 hydration (`GET /api/bootstrap`) & R2 binary uploads
 class MmrStore extends ChangeNotifier {
   MmrStore({CloudflareApiClient? apiClient})
       : _apiClient = apiClient ?? CloudflareApiClient() {
     _seedInitialData();
+    _restorePersistedState();
   }
 
+  static const _kTokenKey = 'mmr_session_token';
+  static const _kUserKey = 'mmr_session_user';
+  static const _kApiUrlKey = 'mmr_cloudflare_api_url';
+
   final CloudflareApiClient _apiClient;
+
+  bool _isBackendConnected = false;
+  bool get isBackendConnected => _isBackendConnected;
+
+  bool _isSyncing = false;
+  bool get isSyncing => _isSyncing;
+
+  String get backendUrl => _apiClient.baseUrl;
+  String? _lastSyncMessage;
+  String? get lastSyncMessage => _lastSyncMessage;
 
   AppUser? _currentUser;
   AppUser? get currentUser => _currentUser;
@@ -44,7 +66,8 @@ class MmrStore extends ChangeNotifier {
   int get totalBagPricePhp {
     var total = 0;
     for (final entry in _bagQuantities.entries) {
-      final product = _shopProducts.where((p) => p.id == entry.key).firstOrNull;
+      final product =
+          _shopProducts.where((p) => p.id == entry.key).firstOrNull;
       if (product != null) {
         total += product.pricePhp * entry.value;
       }
@@ -71,6 +94,159 @@ class MmrStore extends ChangeNotifier {
   }
 
   // -------------------------------------------------------------------------
+  // Session Restore & Live Cloudflare D1 Hydration
+  // -------------------------------------------------------------------------
+  void _restorePersistedState() {
+    if (!_apiClient.isConfigured) {
+      final savedUrl = PlatformStorage.read(_kApiUrlKey);
+      if (savedUrl != null && savedUrl.trim().isNotEmpty) {
+        _apiClient.setBaseUrl(savedUrl);
+      }
+    }
+    final savedToken = PlatformStorage.read(_kTokenKey);
+    if (savedToken != null && savedToken.isNotEmpty) {
+      _apiClient.setAuthToken(savedToken);
+    }
+    final savedUserJson = PlatformStorage.read(_kUserKey);
+    if (savedUserJson != null && savedUserJson.isNotEmpty) {
+      try {
+        final decoded = jsonDecode(savedUserJson) as Map<String, dynamic>;
+        _currentUser = AppUser.fromApiJson(decoded);
+      } catch (_) {}
+    }
+  }
+
+  void _persistSession(AppUser? user, {String? token}) {
+    if (user == null) {
+      PlatformStorage.delete(_kUserKey);
+      PlatformStorage.delete(_kTokenKey);
+      _apiClient.setAuthToken(null);
+      return;
+    }
+    PlatformStorage.write(_kUserKey, jsonEncode(user.toJson()));
+    if (token != null) {
+      PlatformStorage.write(_kTokenKey, token);
+      _apiClient.setAuthToken(token);
+    }
+  }
+
+  /// Hydrates shop products, saved designs, orders, and chat threads from
+  /// the Cloudflare Workers + D1 `/api/bootstrap` endpoint if configured.
+  Future<bool> syncWithBackend() async {
+    if (!_apiClient.isConfigured) {
+      _isBackendConnected = false;
+      _lastSyncMessage = 'Running in offline demo mode';
+      notifyListeners();
+      return false;
+    }
+
+    _isSyncing = true;
+    notifyListeners();
+
+    try {
+      final userId = _currentUser?.id ?? 'usr_michael';
+      final data = await _apiClient.getJson(
+        '/api/bootstrap',
+        query: {'userId': userId},
+      );
+      if (data == null) {
+        _isBackendConnected = false;
+        _lastSyncMessage = 'No response from Worker';
+        return false;
+      }
+
+      if (data['user'] is Map<String, dynamic>) {
+        _currentUser = AppUser.fromApiJson(data['user'] as Map<String, dynamic>);
+        _persistSession(_currentUser);
+      }
+
+      final activeUserId = _currentUser?.id ?? userId;
+
+      if (data['shopProducts'] is List) {
+        final remoteProducts = (data['shopProducts'] as List)
+            .whereType<Map<String, dynamic>>()
+            .map(ShopProduct.fromApiJson)
+            .toList();
+        if (remoteProducts.isNotEmpty) {
+          _shopProducts
+            ..clear()
+            ..addAll(remoteProducts);
+        }
+      }
+
+      if (data['designs'] is List) {
+        final remoteDesigns = (data['designs'] as List)
+            .whereType<Map<String, dynamic>>()
+            .map((row) {
+          final r2Key = row['r2_object_key'] as String?;
+          return SavedDesign.fromApiJson(
+            row,
+            resolvedFileUrl: _apiClient.resolveFileUrl(r2Key),
+          );
+        }).toList();
+        if (remoteDesigns.isNotEmpty) {
+          _designs
+            ..clear()
+            ..addAll(remoteDesigns);
+        }
+      }
+
+      if (data['orders'] is List) {
+        final remoteOrders = (data['orders'] as List)
+            .whereType<Map<String, dynamic>>()
+            .map((row) => PrintOrder.fromApiJson(row, currentUserId: activeUserId))
+            .toList();
+        if (remoteOrders.isNotEmpty) {
+          _orders
+            ..clear()
+            ..addAll(remoteOrders);
+        }
+      }
+
+      if (data['messages'] is List) {
+        final grouped = <String, List<OrderMessage>>{};
+        for (final row
+            in (data['messages'] as List).whereType<Map<String, dynamic>>()) {
+          final msg = OrderMessage.fromApiJson(row);
+          grouped.putIfAbsent(msg.orderId, () => []).add(msg);
+        }
+        if (grouped.isNotEmpty) {
+          _messagesByOrder
+            ..clear()
+            ..addAll(grouped);
+        }
+      }
+
+      _isBackendConnected = true;
+      _lastSyncMessage = 'Synced live with Cloudflare D1';
+      return true;
+    } catch (e) {
+      _isBackendConnected = false;
+      _lastSyncMessage = 'Worker unreachable — using local data';
+      return false;
+    } finally {
+      _isSyncing = false;
+      notifyListeners();
+    }
+  }
+
+  /// Connects to a local (`http://127.0.0.1:8787`) or deployed Cloudflare Worker
+  /// URL at runtime, persists it in localStorage, and syncs live D1 data.
+  Future<bool> connectBackend(String url) async {
+    final trimmed = url.trim();
+    _apiClient.setBaseUrl(trimmed);
+    if (trimmed.isEmpty) {
+      PlatformStorage.delete(_kApiUrlKey);
+      _isBackendConnected = false;
+      _lastSyncMessage = 'Switched to offline demo mode';
+      notifyListeners();
+      return false;
+    }
+    PlatformStorage.write(_kApiUrlKey, trimmed);
+    return syncWithBackend();
+  }
+
+  // -------------------------------------------------------------------------
   // Auth & Role Switching
   // -------------------------------------------------------------------------
   Future<void> signIn({
@@ -80,6 +256,30 @@ class MmrStore extends ChangeNotifier {
   }) async {
     final normalized = email.trim().toLowerCase();
     final isAdminEmail = asAdmin || normalized.contains('admin');
+    final targetEmail = isAdminEmail
+        ? 'admin@mmrprinting.ph'
+        : (normalized.isEmpty ? 'michael@example.com' : normalized);
+
+    if (_apiClient.isConfigured) {
+      try {
+        final res = await _apiClient.postJson('/api/auth/sign-in', {
+          'email': targetEmail,
+          'password': password,
+        });
+        if (res != null && res['user'] is Map<String, dynamic>) {
+          _currentUser =
+              AppUser.fromApiJson(res['user'] as Map<String, dynamic>);
+          _persistSession(_currentUser, token: res['token'] as String?);
+          _isBackendConnected = true;
+          notifyListeners();
+          await syncWithBackend();
+          return;
+        }
+      } catch (_) {
+        // Fall through to optimistic local session when Worker is offline
+      }
+    }
+
     _currentUser = isAdminEmail
         ? const AppUser(
             id: 'usr_admin',
@@ -91,22 +291,12 @@ class MmrStore extends ChangeNotifier {
         : AppUser(
             id: 'usr_michael',
             fullName: 'Michael Alcantara',
-            email: normalized.isEmpty ? 'michael@example.com' : normalized,
+            email: targetEmail,
             role: UserRole.customer,
             customerTag: 'Repeat buyer',
           );
+    _persistSession(_currentUser);
     notifyListeners();
-
-    if (_apiClient.isConfigured) {
-      try {
-        await _apiClient.postJson('/api/auth/sign-in', {
-          'email': _currentUser!.email,
-          'password': password,
-        });
-      } catch (_) {
-        // Keep optimistic local session when offline
-      }
-    }
   }
 
   Future<void> signUp({
@@ -114,24 +304,38 @@ class MmrStore extends ChangeNotifier {
     required String email,
     required String password,
   }) async {
-    _currentUser = AppUser(
-      id: 'usr_${DateTime.now().millisecondsSinceEpoch}',
-      fullName: fullName.trim().isEmpty ? 'Michael Alcantara' : fullName.trim(),
-      email: email.trim().toLowerCase(),
-      role: UserRole.customer,
-      customerTag: 'New customer',
-    );
-    notifyListeners();
+    final cleanName =
+        fullName.trim().isEmpty ? 'Michael Alcantara' : fullName.trim();
+    final cleanEmail = email.trim().toLowerCase();
 
     if (_apiClient.isConfigured) {
       try {
-        await _apiClient.postJson('/api/auth/sign-up', {
-          'fullName': _currentUser!.fullName,
-          'email': _currentUser!.email,
+        final res = await _apiClient.postJson('/api/auth/sign-up', {
+          'fullName': cleanName,
+          'email': cleanEmail,
           'password': password,
         });
+        if (res != null && res['user'] is Map<String, dynamic>) {
+          _currentUser =
+              AppUser.fromApiJson(res['user'] as Map<String, dynamic>);
+          _persistSession(_currentUser, token: res['token'] as String?);
+          _isBackendConnected = true;
+          notifyListeners();
+          await syncWithBackend();
+          return;
+        }
       } catch (_) {}
     }
+
+    _currentUser = AppUser(
+      id: 'usr_${DateTime.now().millisecondsSinceEpoch}',
+      fullName: cleanName,
+      email: cleanEmail,
+      role: UserRole.customer,
+      customerTag: 'New customer',
+    );
+    _persistSession(_currentUser);
+    notifyListeners();
   }
 
   void continueAsGuest() {
@@ -142,6 +346,7 @@ class MmrStore extends ChangeNotifier {
       role: UserRole.guest,
       customerTag: 'Guest',
     );
+    _persistSession(_currentUser);
     notifyListeners();
   }
 
@@ -163,21 +368,22 @@ class MmrStore extends ChangeNotifier {
         customerTag: 'Repeat buyer',
       );
     }
+    _persistSession(_currentUser);
     notifyListeners();
   }
 
   void signOut() {
     _currentUser = null;
+    _persistSession(null);
     notifyListeners();
   }
 
   // -------------------------------------------------------------------------
-  // New Print Wizard & Designs
+  // New Print Wizard & Saved Designs (+ Real R2 Upload)
   // -------------------------------------------------------------------------
   void selectQuoteService(PrintServiceType serviceType) {
-    final matchingDesign = _designs
-        .where((d) => d.serviceType == serviceType)
-        .firstOrNull;
+    final matchingDesign =
+        _designs.where((d) => d.serviceType == serviceType).firstOrNull;
     _quoteDraft = _quoteDraft.copyWith(
       serviceType: serviceType,
       selectedDesignId: matchingDesign?.id ?? _quoteDraft.selectedDesignId,
@@ -236,27 +442,87 @@ class MmrStore extends ChangeNotifier {
     String? placement,
     String notes = '',
     String? fileName,
+    String? fileFormat,
+    String? fileSizeLabel,
+    Uint8List? fileBytes,
+    String? mimeType,
+    ParsedStlMesh? parsedStl,
   }) async {
     final is3d = serviceType == PrintServiceType.threeDPrinting;
-    final design = SavedDesign(
+    final resolvedFormat = (fileFormat != null && fileFormat.isNotEmpty)
+        ? fileFormat
+        : (is3d ? 'STL' : 'PNG');
+    final resolvedSize = fileSizeLabel ?? (is3d ? '3.8 MB' : '2.4 MB');
+    final resolvedDims = parsedStl?.formattedDimensions ??
+        (is3d ? '96 × 72 × 84 mm' : '300 DPI · Transparent background');
+    final isImageBytes = fileBytes != null &&
+        (resolvedFormat == 'PNG' ||
+            resolvedFormat == 'JPG' ||
+            resolvedFormat == 'JPEG');
+
+    var design = SavedDesign(
       id: 'des_${DateTime.now().millisecondsSinceEpoch}',
       title: title.trim(),
       serviceType: serviceType,
-      fileFormat: is3d ? 'STL' : 'PNG',
+      fileFormat: resolvedFormat,
       specSummary: is3d
-          ? 'STL · 96 × 72 × 84 mm'
-          : 'PNG · 300 DPI · ${placement ?? 'Chest'} Print',
+          ? '$resolvedFormat · $resolvedDims'
+          : '$resolvedFormat · 300 DPI · ${placement ?? 'Chest'} Print',
       materialOrFabric: is3d ? 'PLA+' : '100% Cotton',
-      dimensionsOrDpi:
-          is3d ? '96 × 72 × 84 mm' : '300 DPI · Transparent background',
-      fileSizeLabel: is3d ? '3.8 MB' : '2.4 MB',
+      dimensionsOrDpi: resolvedDims,
+      fileSizeLabel: resolvedSize,
       savedAgoLabel: 'Just now',
       colorOption: colorOption,
       placement: placement,
       notes: notes.trim(),
-      verifiedLabel: is3d ? 'Manifold mesh' : 'High-res artwork',
+      verifiedLabel: parsedStl != null
+          ? 'Manifold mesh (${parsedStl.triangleSummary})'
+          : (is3d ? 'Manifold mesh' : 'High-res artwork'),
       verifiedSubtitle: is3d ? 'Ready for slicing' : '300 DPI · Ready for print',
+      previewBytes: isImageBytes ? fileBytes : null,
+      stlMesh: parsedStl,
     );
+
+    if (_apiClient.isConfigured) {
+      try {
+        final created = await _apiClient.postJson('/api/designs', {
+          'userId': _currentUser?.id ?? 'usr_michael',
+          'title': design.title,
+          'serviceType': design.serviceType.apiValue,
+          'fileFormat': design.fileFormat,
+          'specSummary': design.specSummary,
+          'fileSizeLabel': design.fileSizeLabel,
+          'colorOption': design.colorOption,
+          'placement': design.placement,
+          'notes': design.notes,
+        });
+        final remoteItem = created?['item'] as Map<String, dynamic>?;
+        final remoteId = remoteItem?['id'] as String?;
+        if (remoteId != null) {
+          String? remoteFileUrl;
+          if (fileBytes != null && fileBytes.isNotEmpty) {
+            final upload = await _apiClient.putBinary(
+              '/api/designs/$remoteId/file',
+              bytes: fileBytes,
+              contentType: mimeType ?? 'application/octet-stream',
+              fileName: fileName ?? '${design.title}.$resolvedFormat',
+            );
+            remoteFileUrl = _apiClient.resolveFileUrl(
+              upload?['fileUrl'] as String? ?? upload?['key'] as String?,
+            );
+          }
+          design = SavedDesign.fromApiJson(
+            remoteItem!,
+            resolvedFileUrl: remoteFileUrl,
+          ).copyWith(
+            previewBytes: isImageBytes ? fileBytes : null,
+            stlMesh: parsedStl,
+          );
+          _isBackendConnected = true;
+        }
+      } catch (_) {}
+    }
+
     _designs.insert(0, design);
     _quoteDraft = _quoteDraft.copyWith(
       serviceType: serviceType,
@@ -266,21 +532,6 @@ class MmrStore extends ChangeNotifier {
       notes: notes.trim(),
     );
     notifyListeners();
-
-    if (_apiClient.isConfigured) {
-      try {
-        await _apiClient.postJson('/api/designs', {
-          'title': design.title,
-          'serviceType': design.serviceType.apiValue,
-          'fileFormat': design.fileFormat,
-          'specSummary': design.specSummary,
-          'colorOption': design.colorOption,
-          'placement': design.placement,
-          'notes': design.notes,
-        });
-      } catch (_) {}
-    }
-
     return design;
   }
 
@@ -289,22 +540,23 @@ class MmrStore extends ChangeNotifier {
     final title = design?.title ?? 'Custom Print';
     final qty = _quoteDraft.quantity;
     final nextNum = 245 + _orders.length;
-    final orderId = 'ord_0$nextNum';
-    final orderCode = 'MMR-0$nextNum';
     final is3d = _quoteDraft.serviceType == PrintServiceType.threeDPrinting;
     final unitPrice = is3d ? 279 : 349;
+    final initialMessage =
+        'Hi MMR Printing! Requesting a quote for $title ($qty ${qty == 1 ? 'unit' : 'units'}) — ${_quoteDraft.filamentOrColor}.';
+    final specSummary = is3d
+        ? '$qty× ${_quoteDraft.filamentOrColor}'
+        : '$qty× ${_quoteDraft.filamentOrColor} (${_quoteDraft.placement})';
 
-    final order = PrintOrder(
-      id: orderId,
-      orderCode: orderCode,
+    var order = PrintOrder(
+      id: 'ord_0$nextNum',
+      orderCode: 'MMR-0$nextNum',
       customerName: _currentUser?.fullName ?? 'Michael A.',
       customerInitials: _currentUser?.initials ?? 'MA',
       customerBadge: _currentUser?.customerTag ?? 'Repeat buyer',
       title: title,
       serviceType: _quoteDraft.serviceType,
-      specSummary: is3d
-          ? '$qty× ${_quoteDraft.filamentOrColor}'
-          : '$qty× ${_quoteDraft.filamentOrColor} (${_quoteDraft.placement})',
+      specSummary: specSummary,
       quantity: qty,
       pricePhp: unitPrice * qty,
       status: OrderStatus.quoted,
@@ -321,20 +573,41 @@ class MmrStore extends ChangeNotifier {
       threadTag: 'New quote',
     );
 
+    if (_apiClient.isConfigured) {
+      try {
+        final res = await _apiClient.postJson('/api/orders', {
+          'userId': _currentUser?.id ?? 'usr_michael',
+          'customerName': order.customerName,
+          'title': order.title,
+          'serviceType': order.serviceType.apiValue,
+          'specSummary': order.specSummary,
+          'quantity': order.quantity,
+          'pricePhp': order.pricePhp,
+          'initialMessage': initialMessage,
+        });
+        if (res?['item'] is Map<String, dynamic>) {
+          order = PrintOrder.fromApiJson(
+            res!['item'] as Map<String, dynamic>,
+            currentUserId: _currentUser?.id ?? 'usr_michael',
+          );
+          _isBackendConnected = true;
+        }
+      } catch (_) {}
+    }
+
     _orders.insert(0, order);
-    _messagesByOrder[orderId] = [
+    _messagesByOrder[order.id] = [
       OrderMessage(
         id: 'msg_${DateTime.now().millisecondsSinceEpoch}',
-        orderId: orderId,
+        orderId: order.id,
         isFromStudio: false,
         senderName: order.customerName,
-        body:
-            'Hi MMR Printing! Requesting a quote for $title ($qty ${qty == 1 ? 'unit' : 'units'}) — ${_quoteDraft.filamentOrColor}.',
+        body: initialMessage,
         timestampLabel: 'Just now',
       ),
       OrderMessage(
         id: 'msg_${DateTime.now().millisecondsSinceEpoch + 1}',
-        orderId: orderId,
+        orderId: order.id,
         isFromStudio: true,
         senderName: 'MMR Printing',
         body:
@@ -344,24 +617,11 @@ class MmrStore extends ChangeNotifier {
     ];
     _quoteDraft = const QuoteDraft();
     notifyListeners();
-
-    if (_apiClient.isConfigured) {
-      try {
-        await _apiClient.postJson('/api/orders', {
-          'title': order.title,
-          'serviceType': order.serviceType.apiValue,
-          'specSummary': order.specSummary,
-          'quantity': order.quantity,
-          'pricePhp': order.pricePhp,
-        });
-      } catch (_) {}
-    }
-
     return order;
   }
 
   // -------------------------------------------------------------------------
-  // Ready-Made Shop & Bag
+  // Ready-Made Shop & Bag Checkout
   // -------------------------------------------------------------------------
   void addToBag(String productId) {
     _bagQuantities[productId] = (_bagQuantities[productId] ?? 0) + 1;
@@ -380,21 +640,22 @@ class MmrStore extends ChangeNotifier {
 
   Future<PrintOrder?> checkoutBag() async {
     if (_bagQuantities.isEmpty) return null;
+    final itemsPayload = _bagQuantities.entries
+        .map((e) => {'productId': e.key, 'quantity': e.value})
+        .toList();
     final firstEntry = _bagQuantities.entries.first;
     final firstProduct =
         _shopProducts.where((p) => p.id == firstEntry.key).firstOrNull;
     final itemCount = totalBagItems;
     final total = totalBagPricePhp;
     final nextNum = 245 + _orders.length;
-    final orderId = 'ord_0$nextNum';
-    final orderCode = 'MMR-0$nextNum';
     final title = itemCount == 1
         ? (firstProduct?.title ?? 'Ready-Made Order')
         : '${firstProduct?.title ?? 'Ready-Made'} + ${itemCount - 1} more';
 
-    final order = PrintOrder(
-      id: orderId,
-      orderCode: orderCode,
+    var order = PrintOrder(
+      id: 'ord_0$nextNum',
+      orderCode: 'MMR-0$nextNum',
       customerName: _currentUser?.fullName ?? 'Michael A.',
       customerInitials: _currentUser?.initials ?? 'MA',
       customerBadge: _currentUser?.customerTag ?? 'Repeat buyer',
@@ -413,15 +674,31 @@ class MmrStore extends ChangeNotifier {
       threadTag: 'Ready-made',
     );
 
+    if (_apiClient.isConfigured) {
+      try {
+        final res = await _apiClient.postJson('/api/shop/checkout', {
+          'items': itemsPayload,
+          'customerName': order.customerName,
+        });
+        if (res?['item'] is Map<String, dynamic>) {
+          order = PrintOrder.fromApiJson(
+            res!['item'] as Map<String, dynamic>,
+            currentUserId: _currentUser?.id ?? 'usr_michael',
+          );
+          _isBackendConnected = true;
+        }
+      } catch (_) {}
+    }
+
     _orders.insert(0, order);
-    _messagesByOrder[orderId] = [
+    _messagesByOrder[order.id] = [
       OrderMessage(
         id: 'msg_${DateTime.now().millisecondsSinceEpoch}',
-        orderId: orderId,
+        orderId: order.id,
         isFromStudio: true,
         senderName: 'MMR Printing',
         body:
-            'Thanks for ordering $title (₱$total)! We will message you when your items are ready for Apokon pickup.',
+            'Thanks for ordering ${order.title} (₱${order.pricePhp})! We will message you when your items are ready for Apokon pickup.',
         timestampLabel: 'Just now',
       ),
     ];
@@ -432,9 +709,8 @@ class MmrStore extends ChangeNotifier {
 
   Future<PrintOrder> reorderExisting(PrintOrder source) async {
     final nextNum = 245 + _orders.length;
-    final orderId = 'ord_0$nextNum';
-    final order = PrintOrder(
-      id: orderId,
+    var order = PrintOrder(
+      id: 'ord_0$nextNum',
       orderCode: 'MMR-0$nextNum',
       customerName: source.customerName,
       customerInitials: source.customerInitials,
@@ -450,11 +726,31 @@ class MmrStore extends ChangeNotifier {
       lastActivityLabel: 'Just now',
       threadTag: 'Reorder',
     );
+
+    if (_apiClient.isConfigured) {
+      try {
+        final res = await _apiClient.postJson('/api/orders', {
+          'title': order.title,
+          'serviceType': order.serviceType.apiValue,
+          'specSummary': order.specSummary,
+          'quantity': order.quantity,
+          'pricePhp': order.pricePhp,
+          'initialMessage': 'Reordering ${source.title} (${source.specSummary}).',
+        });
+        if (res?['item'] is Map<String, dynamic>) {
+          order = PrintOrder.fromApiJson(
+            res!['item'] as Map<String, dynamic>,
+            currentUserId: _currentUser?.id ?? 'usr_michael',
+          );
+        }
+      } catch (_) {}
+    }
+
     _orders.insert(0, order);
-    _messagesByOrder[orderId] = [
+    _messagesByOrder[order.id] = [
       OrderMessage(
         id: 'msg_${DateTime.now().millisecondsSinceEpoch}',
-        orderId: orderId,
+        orderId: order.id,
         isFromStudio: false,
         senderName: order.customerName,
         body: 'Reordering ${source.title} (${source.specSummary}).',
@@ -505,8 +801,26 @@ class MmrStore extends ChangeNotifier {
           'senderRole': asStudio ? 'studio' : 'customer',
           'body': clean,
         });
+        _isBackendConnected = true;
       } catch (_) {}
     }
+  }
+
+  Future<void> submitGcashReceipt(
+    String orderId, {
+    required String receiptName,
+  }) async {
+    final idx = _orders.indexWhere((o) => o.id == orderId);
+    if (idx != -1) {
+      _orders[idx] = _orders[idx].copyWith(
+        paymentStatus: 'Paid · GCash',
+      );
+    }
+    await sendMessage(
+      orderId,
+      'Uploaded GCash payment receipt ($receiptName) for verification.',
+      asStudio: false,
+    );
   }
 
   Future<void> approveCustomerProof(String orderId) async {
@@ -527,6 +841,13 @@ class MmrStore extends ChangeNotifier {
           timestampLabel: 'Now',
         ),
       );
+    }
+
+    if (_apiClient.isConfigured) {
+      try {
+        await _apiClient.postJson('/api/orders/$orderId/approve-proof', {});
+        _isBackendConnected = true;
+      } catch (_) {}
     }
 
     await updateOrderStatus(orderId, OrderStatus.printing);
@@ -562,6 +883,7 @@ class MmrStore extends ChangeNotifier {
         await _apiClient.patchJson('/api/orders/$orderId/status', {
           'status': newStatus.apiValue,
         });
+        _isBackendConnected = true;
       } catch (_) {}
     }
   }
@@ -578,6 +900,15 @@ class MmrStore extends ChangeNotifier {
       proofNote: proofNote,
     );
     notifyListeners();
+
+    if (_apiClient.isConfigured) {
+      _apiClient
+          .patchJson('/api/orders/$orderId/status', {
+            'preflightChecks': ?preflightChecks,
+            'proofNote': ?proofNote,
+          })
+          .ignore();
+    }
   }
 
   void updatePrintingQueueState(
@@ -608,6 +939,18 @@ class MmrStore extends ChangeNotifier {
       qcChecks: qcChecks,
     );
     notifyListeners();
+
+    if (_apiClient.isConfigured) {
+      _apiClient
+          .patchJson('/api/orders/$orderId/status', {
+            'assignedStation': ?assignedStation,
+            'printSubstage': ?printSubstage,
+            'printProgressPct': nextPct,
+            'layerProgressLabel': nextLayer,
+            'qcChecks': ?qcChecks,
+          })
+          .ignore();
+    }
   }
 
   Future<ShopProduct> publishShopProduct({
@@ -618,7 +961,7 @@ class MmrStore extends ChangeNotifier {
     required String materialSpec,
     required String photoPreset,
   }) async {
-    final product = ShopProduct(
+    var product = ShopProduct(
       id: 'prod_${DateTime.now().millisecondsSinceEpoch}',
       title: title.trim(),
       serviceType: serviceType,
@@ -634,12 +977,10 @@ class MmrStore extends ChangeNotifier {
       photoPreset: photoPreset,
       isLive: true,
     );
-    _shopProducts.insert(0, product);
-    notifyListeners();
 
     if (_apiClient.isConfigured) {
       try {
-        await _apiClient.postJson('/api/admin/shop/products', {
+        final res = await _apiClient.postJson('/api/admin/shop/products', {
           'title': product.title,
           'serviceType': product.serviceType.apiValue,
           'category': product.category,
@@ -647,14 +988,21 @@ class MmrStore extends ChangeNotifier {
           'materialSpec': product.materialSpec,
           'photoPreset': product.photoPreset,
         });
+        if (res?['item'] is Map<String, dynamic>) {
+          product =
+              ShopProduct.fromApiJson(res!['item'] as Map<String, dynamic>);
+          _isBackendConnected = true;
+        }
       } catch (_) {}
     }
 
+    _shopProducts.insert(0, product);
+    notifyListeners();
     return product;
   }
 
   // -------------------------------------------------------------------------
-  // Seeded Demo Data Matching Stitch Prototype 1:1
+  // Seeded Offline Baseline Matching Stitch Prototype 1:1
   // -------------------------------------------------------------------------
   void _seedInitialData() {
     _designs.addAll(const [

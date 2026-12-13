@@ -3,10 +3,12 @@ import 'package:go_router/go_router.dart';
 
 import '../../../../data/repositories/mmr_store.dart';
 import '../../../../domain/models/models.dart';
+import '../../../core/layout/app_breakpoints.dart';
 import '../../../core/theme/app_tokens.dart';
 import '../../../core/widgets/app_buttons.dart';
 import '../../../core/widgets/app_cards.dart';
 import '../../../core/widgets/app_inputs.dart';
+import '../../../core/widgets/app_vfx_headers.dart';
 
 /// Screen 11: Your Designs (`Your Designs — MMR Printing`)
 /// Supports both Carousel and Grid library views matching the Stitch design.
@@ -44,40 +46,58 @@ class _YourDesignsScreenState extends State<YourDesignsScreen> {
     final activeDesign = designs.isEmpty ? null : designs[safeIndex];
 
     return Scaffold(
-      body: SafeArea(
-        child: MobileSafeBody(
-          child: ListView(
-            padding: const EdgeInsets.all(AppSpacing.lg),
-            children: [
-              // Header with Carousel / Grid toggle
-              Row(
+      body: MobileSafeBody(
+        child: Column(
+          children: [
+            // Sticky Atmospheric VFX App Header
+            MmrVfxHeader(
+              child: AdaptivePageContainer(
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Your designs',
+                            style: AppTypography.h2.copyWith(
+                              color: AppColors.surface,
+                            ),
+                          ),
+                          Text(
+                            "Designs you've sent or printed",
+                            style: AppTypography.bodySm.copyWith(
+                              color: AppColors.vfxIce,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    MmrGlassIconButton(
+                      icon: Icons.view_carousel_outlined,
+                      tooltip: 'Carousel view',
+                      active: !_isGridView,
+                      onPressed: () => setState(() => _isGridView = false),
+                    ),
+                    const SizedBox(width: AppSpacing.xs),
+                    MmrGlassIconButton(
+                      icon: Icons.grid_view_outlined,
+                      tooltip: 'Grid view',
+                      active: _isGridView,
+                      onPressed: () => setState(() => _isGridView = true),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            Expanded(
+              child: ListView(
+                padding: AppBreakpoints.pagePadding(context),
                 children: [
-                  Expanded(
+                  AdaptivePageContainer(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text('Your designs', style: AppTypography.h1),
-                        Text(
-                          "Designs you've sent or printed",
-                          style: AppTypography.bodySm,
-                        ),
-                      ],
-                    ),
-                  ),
-                  AppIconButton(
-                    icon: Icons.view_carousel_outlined,
-                    tooltip: 'Carousel view',
-                    onPressed: () => setState(() => _isGridView = false),
-                  ),
-                  const SizedBox(width: AppSpacing.xs),
-                  AppIconButton(
-                    icon: Icons.grid_view_outlined,
-                    tooltip: 'Grid view',
-                    onPressed: () => setState(() => _isGridView = true),
-                  ),
-                ],
-              ),
-              const SizedBox(height: AppSpacing.lg),
 
               // Filter chips + count
               Row(
@@ -147,43 +167,48 @@ class _YourDesignsScreenState extends State<YourDesignsScreen> {
                   ),
                 )
               else if (!_isGridView && activeDesign != null) ...[
-                // Carousel spotlight card
-                AppCard(
-                  onTap: () => _openPreview(context, activeDesign),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      AppMediaSlot(
-                        icon: activeDesign.is3d
-                            ? Icons.view_in_ar_outlined
-                            : Icons.checkroom_outlined,
-                        caption: activeDesign.specSummary,
-                        height: 196,
-                        badgeText:
-                            activeDesign.is3d ? '3D model' : 'T-shirt art',
-                      ),
-                      const SizedBox(height: AppSpacing.lg),
-                      Text(activeDesign.title, style: AppTypography.h2),
-                      const SizedBox(height: AppSpacing.xs),
-                      Text(
-                        activeDesign.specSummary,
-                        style: AppTypography.bodyMd,
-                      ),
-                      const SizedBox(height: AppSpacing.md),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          AppStatusBadge(
-                            label: activeDesign.materialOrFabric,
-                            tone: AppBadgeTone.neutral,
-                          ),
-                          Text(
-                            activeDesign.savedAgoLabel,
-                            style: AppTypography.bodySm,
-                          ),
-                        ],
-                      ),
-                    ],
+                // Carousel spotlight card with smooth card transition
+                AnimatedSwitcher(
+                  duration: AppMotion.normal,
+                  switchInCurve: AppMotion.emphasized,
+                  child: AppCard(
+                    key: ValueKey(activeDesign.id),
+                    onTap: () => _openPreview(context, activeDesign),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        AppMediaSlot(
+                          icon: activeDesign.is3d
+                              ? Icons.view_in_ar_outlined
+                              : Icons.checkroom_outlined,
+                          caption: activeDesign.title,
+                          height: 196,
+                          badgeText:
+                              activeDesign.is3d ? '3D model' : 'T-shirt art',
+                        ),
+                        const SizedBox(height: AppSpacing.lg),
+                        Text(activeDesign.title, style: AppTypography.h2),
+                        const SizedBox(height: AppSpacing.xs),
+                        Text(
+                          activeDesign.specSummary,
+                          style: AppTypography.bodyMd,
+                        ),
+                        const SizedBox(height: AppSpacing.md),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            AppStatusBadge(
+                              label: activeDesign.materialOrFabric,
+                              tone: AppBadgeTone.neutral,
+                            ),
+                            Text(
+                              activeDesign.savedAgoLabel,
+                              style: AppTypography.bodySm,
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
                   ),
                 ),
                 const SizedBox(height: AppSpacing.md),
@@ -258,16 +283,16 @@ class _YourDesignsScreenState extends State<YourDesignsScreen> {
                 ),
                 const SizedBox(height: AppSpacing.md),
 
-                // 2-column grid of saved designs
+                // Adaptive 2/3/4-column grid of saved designs
                 GridView.builder(
                   shrinkWrap: true,
                   physics: const NeverScrollableScrollPhysics(),
                   itemCount: designs.length,
-                  gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                    crossAxisCount: 2,
+                  gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+                    maxCrossAxisExtent: 260,
                     crossAxisSpacing: AppSpacing.md,
                     mainAxisSpacing: AppSpacing.md,
-                    childAspectRatio: 0.85,
+                    mainAxisExtent: 214,
                   ),
                   itemBuilder: (context, index) {
                     final item = designs[index];
@@ -281,8 +306,8 @@ class _YourDesignsScreenState extends State<YourDesignsScreen> {
                             icon: item.is3d
                                 ? Icons.view_in_ar_outlined
                                 : Icons.checkroom_outlined,
-                            caption: item.fileFormat,
-                            height: 94,
+                            caption: item.title,
+                            height: 112,
                             badgeText: item.is3d ? '3D model' : 'T-shirt art',
                           ),
                           const SizedBox(height: AppSpacing.sm),
@@ -308,8 +333,13 @@ class _YourDesignsScreenState extends State<YourDesignsScreen> {
                   },
                 ),
               ],
-            ],
-          ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
         ),
       ),
     );

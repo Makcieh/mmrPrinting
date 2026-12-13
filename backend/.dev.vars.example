@@ -1,0 +1,3 @@
+# Copy to `.dev.vars` (gitignored) for local Wrangler dev, or set in production via:
+#   npx wrangler secret put SESSION_SECRET
+SESSION_SECRET=replace-with-a-long-random-hex-secret-at-least-32-chars

@@ -3,12 +3,19 @@ import 'package:go_router/go_router.dart';
 
 import '../../../../data/repositories/mmr_store.dart';
 import '../../../../domain/models/models.dart';
+import '../../../core/layout/app_breakpoints.dart';
+import '../../../core/motion/app_motion_widgets.dart';
 import '../../../core/theme/app_tokens.dart';
 import '../../../core/widgets/app_buttons.dart';
 import '../../../core/widgets/app_cards.dart';
 import '../../../core/widgets/app_inputs.dart';
+import '../../../core/widgets/app_studio_visuals.dart';
+import '../../../core/widgets/app_vfx_headers.dart';
+import '../../../core/widgets/backend_sync_sheet.dart';
 
 /// Screen 04: Customer Home (`Home — MMR Printing`)
+/// Adapts between Stitch stacked mobile flow (`< 840px`) and a 2-column
+/// desktop studio dashboard (`>= 840px`) inside the 240px VFX sidebar shell.
 class HomeScreen extends StatelessWidget {
   const HomeScreen({super.key});
 
@@ -19,150 +26,42 @@ class HomeScreen extends StatelessWidget {
     final customerOrders = store.customerOrders;
     final activeOrder = customerOrders.firstOrNull;
     final featuredShop = store.shopProducts.take(3).toList();
+    final isWide = MediaQuery.sizeOf(context).width >= 840;
+    final showMobileTopIdentity = AppBreakpoints.isCompact(context);
 
-    return Scaffold(
-      body: SafeArea(
-        child: MobileSafeBody(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(AppSpacing.lg),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                // Top studio header
-                Row(
+    Widget buildActiveOrderSection() {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(child: Text('Active order', style: AppTypography.h2)),
+              TextButton.icon(
+                onPressed: () => context.go('/orders'),
+                icon: const Icon(Icons.receipt_long_outlined, size: 16),
+                label: Text('Your orders (${customerOrders.length})'),
+              ),
+            ],
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          if (activeOrder != null)
+            AppEntrance(
+              index: 0,
+              child: AppCard(
+                onTap: () => context.push('/chat/${activeOrder.id}'),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const MmrBrandMark(size: 36),
-                    const SizedBox(width: AppSpacing.sm + 2),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text('MMR Printing', style: AppTypography.h3),
-                          Row(
-                            children: [
-                              const Icon(
-                                Icons.location_on_outlined,
-                                size: 13,
-                                color: AppColors.secondary,
-                              ),
-                              const SizedBox(width: 2),
-                              Text(
-                                'Apokon, Tagum City',
-                                style: AppTypography.bodySm,
-                              ),
-                            ],
-                          ),
-                        ],
-                      ),
-                    ),
-                    AppIconButton(
-                      icon: Icons.chat_bubble_outline,
-                      tooltip: 'Order chat',
-                      badgeCount: store.totalCustomerUnreadMessages,
-                      onPressed: () {
-                        final targetId = activeOrder?.id ?? 'ord_0241';
-                        context.push('/chat/$targetId');
-                      },
-                    ),
-                    const SizedBox(width: AppSpacing.sm),
-                    PopupMenuButton<String>(
-                      tooltip: 'Account menu',
-                      onSelected: (value) {
-                        if (value == 'admin') {
-                          store.toggleStudioAdminMode(true);
-                          context.go('/admin/orders');
-                        } else if (value == 'sign_out') {
-                          store.signOut();
-                          context.go('/welcome');
-                        }
-                      },
-                      itemBuilder: (context) => const [
-                        PopupMenuItem(
-                          value: 'admin',
-                          child: ListTile(
-                            dense: true,
-                            contentPadding: EdgeInsets.zero,
-                            leading: Icon(Icons.admin_panel_settings_outlined),
-                            title: Text('Switch to Admin Studio'),
-                          ),
-                        ),
-                        PopupMenuItem(
-                          value: 'sign_out',
-                          child: ListTile(
-                            dense: true,
-                            contentPadding: EdgeInsets.zero,
-                            leading: Icon(Icons.logout),
-                            title: Text('Sign out'),
-                          ),
-                        ),
-                      ],
-                      child: CircleAvatar(
-                        radius: 20,
-                        backgroundColor: AppColors.primary,
-                        child: Text(
-                          user?.initials ?? 'MA',
-                          style: AppTypography.labelSm.copyWith(
-                            color: AppColors.surface,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: AppSpacing.xl),
-
-                // Hero greeting & primary CTA
-                Text(
-                  'Hi, ${user?.firstName ?? 'Michael'}',
-                  style: AppTypography.labelMd.copyWith(
-                    color: AppColors.secondary,
-                  ),
-                ),
-                const SizedBox(height: AppSpacing.xs),
-                Text('What will you print today?', style: AppTypography.h1),
-                const SizedBox(height: AppSpacing.xs),
-                Text(
-                  'Custom 3D parts and apparel printed locally in Tagum.',
-                  style: AppTypography.bodyMd,
-                ),
-                const SizedBox(height: AppSpacing.lg),
-                AppButton(
-                  label: 'Start a new print',
-                  leadingIcon: Icons.add_box_outlined,
-                  onPressed: () => context.go('/print'),
-                ),
-                const SizedBox(height: AppSpacing.xl),
-
-                // Active order section
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text('Active order', style: AppTypography.h2),
-                    ),
-                    TextButton.icon(
-                      onPressed: () => context.go('/orders'),
-                      icon: const Icon(Icons.receipt_long_outlined, size: 16),
-                      label: Text('Your orders (${customerOrders.length})'),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: AppSpacing.sm),
-                if (activeOrder != null)
-                  AppCard(
-                    onTap: () => context.push('/chat/${activeOrder.id}'),
-                    child: Row(
+                    Row(
                       children: [
-                        Container(
-                          width: 44,
-                          height: 44,
-                          decoration: BoxDecoration(
-                            color: AppColors.accentSubtle,
-                            borderRadius: AppRadius.brSm,
-                          ),
-                          child: const Icon(
-                            Icons.shopping_bag_outlined,
-                            color: AppColors.accent,
-                          ),
+                        AppMediaSlot(
+                          icon: activeOrder.serviceType ==
+                                  PrintServiceType.threeDPrinting
+                              ? Icons.view_in_ar_outlined
+                              : Icons.checkroom_outlined,
+                          caption: activeOrder.title,
+                          width: 48,
+                          height: 48,
                         ),
                         const SizedBox(width: AppSpacing.md),
                         Expanded(
@@ -186,203 +85,537 @@ class HomeScreen extends StatelessWidget {
                         ),
                       ],
                     ),
+                    if (isWide) ...[
+                      const SizedBox(height: AppSpacing.md),
+                      AppOrderTrackerBar(status: activeOrder.status),
+                      const SizedBox(height: AppSpacing.md),
+                      AppButton(
+                        label: 'Open order chat & proof',
+                        tone: AppButtonTone.secondary,
+                        leadingIcon: Icons.chat_bubble_outline,
+                        compact: true,
+                        onPressed: () => context.push('/chat/${activeOrder.id}'),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+        ],
+      );
+    }
+
+    Widget buildQuickActionsCard() {
+      return AppCard(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Quick studio actions', style: AppTypography.h3),
+            const SizedBox(height: AppSpacing.xs),
+            Text(
+              'Jump straight to uploading a file, previewing saved models, or messaging Apokon Studio.',
+              style: AppTypography.bodySm,
+            ),
+            const SizedBox(height: AppSpacing.md),
+            AppButton(
+              label: 'Upload STL / PNG file',
+              tone: AppButtonTone.secondary,
+              leadingIcon: Icons.upload_file_outlined,
+              compact: true,
+              onPressed: () => context.push('/print/add-file'),
+            ),
+            const SizedBox(height: AppSpacing.sm),
+            AppButton(
+              label: 'Open saved designs (${store.designs.length})',
+              tone: AppButtonTone.secondary,
+              leadingIcon: Icons.folder_open_outlined,
+              compact: true,
+              onPressed: () => context.go('/designs'),
+            ),
+          ],
+        ),
+      );
+    }
+
+    Widget buildServicesAndShopColumn() {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('Choose a service', style: AppTypography.h2),
+          const SizedBox(height: AppSpacing.md),
+          AppEntrance(
+            index: 1,
+            child: Row(
+              children: [
+                Expanded(
+                  child: AppCard(
+                    padding: const EdgeInsets.all(AppSpacing.md),
+                    onTap: () {
+                      store.selectQuoteService(PrintServiceType.threeDPrinting);
+                      context.go('/print');
+                    },
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        AppMediaSlot(
+                          icon: Icons.view_in_ar_outlined,
+                          caption: 'STL · 3MF',
+                          height: isWide ? 116 : 86,
+                        ),
+                        const SizedBox(height: AppSpacing.md),
+                        Text('3D Printing', style: AppTypography.h3),
+                        const SizedBox(height: 2),
+                        Text('Models & parts', style: AppTypography.bodySm),
+                      ],
+                    ),
                   ),
-                const SizedBox(height: AppSpacing.xl),
-
-                // Choose a service (2-column cards)
-                Text('Choose a service', style: AppTypography.h2),
-                const SizedBox(height: AppSpacing.md),
-                Row(
-                  children: [
-                    Expanded(
-                      child: AppCard(
-                        padding: const EdgeInsets.all(AppSpacing.md),
-                        onTap: () {
-                          store.selectQuoteService(
-                            PrintServiceType.threeDPrinting,
-                          );
-                          context.go('/print');
-                        },
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            const AppMediaSlot(
-                              icon: Icons.view_in_ar_outlined,
-                              caption: 'STL · 3MF',
-                              height: 86,
-                            ),
-                            const SizedBox(height: AppSpacing.md),
-                            Text('3D Printing', style: AppTypography.h3),
-                            const SizedBox(height: 2),
-                            Text('Models & parts', style: AppTypography.bodySm),
-                          ],
+                ),
+                const SizedBox(width: AppSpacing.md),
+                Expanded(
+                  child: AppCard(
+                    padding: const EdgeInsets.all(AppSpacing.md),
+                    onTap: () {
+                      store.selectQuoteService(PrintServiceType.tshirtPrinting);
+                      context.go('/print');
+                    },
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        AppMediaSlot(
+                          icon: Icons.checkroom_outlined,
+                          caption: 'DTF · Screen Print',
+                          height: isWide ? 116 : 86,
+                          tintColor: AppColors.borderSubtle,
+                          iconColor: AppColors.primary,
                         ),
-                      ),
+                        const SizedBox(height: AppSpacing.md),
+                        Text('T-shirt Printing', style: AppTypography.h3),
+                        const SizedBox(height: 2),
+                        Text('Custom apparel', style: AppTypography.bodySm),
+                      ],
                     ),
-                    const SizedBox(width: AppSpacing.md),
-                    Expanded(
-                      child: AppCard(
-                        padding: const EdgeInsets.all(AppSpacing.md),
-                        onTap: () {
-                          store.selectQuoteService(
-                            PrintServiceType.tshirtPrinting,
-                          );
-                          context.go('/print');
-                        },
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            const AppMediaSlot(
-                              icon: Icons.checkroom_outlined,
-                              caption: 'DTF · Screen Print',
-                              height: 86,
-                              tintColor: AppColors.borderSubtle,
-                              iconColor: AppColors.primary,
-                            ),
-                            const SizedBox(height: AppSpacing.md),
-                            Text('T-shirt Printing', style: AppTypography.h3),
-                            const SizedBox(height: 2),
-                            Text('Custom apparel', style: AppTypography.bodySm),
-                          ],
-                        ),
-                      ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: AppSpacing.xl),
+
+          // Ready-made designs header
+          Row(
+            children: [
+              Expanded(
+                child: Wrap(
+                  spacing: AppSpacing.sm,
+                  runSpacing: AppSpacing.xs,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text('Ready-made designs', style: AppTypography.h2),
+                    const AppStatusBadge(
+                      label: 'Shop',
+                      tone: AppBadgeTone.accent,
                     ),
                   ],
                 ),
-                const SizedBox(height: AppSpacing.xl),
+              ),
+              TextButton(
+                onPressed: () => context.push('/shop'),
+                child: const Text('Browse all'),
+              ),
+            ],
+          ),
+          const SizedBox(height: AppSpacing.sm),
 
-                // Ready-made designs header
-                Row(
-                  children: [
-                    Expanded(
-                      child: Wrap(
-                        spacing: AppSpacing.sm,
-                        runSpacing: AppSpacing.xs,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [
-                          Text('Ready-made designs', style: AppTypography.h2),
-                          const AppStatusBadge(
-                            label: 'Shop',
-                            tone: AppBadgeTone.accent,
-                          ),
-                        ],
-                      ),
-                    ),
-                    TextButton(
-                      onPressed: () => context.push('/shop'),
-                      child: const Text('Browse all'),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: AppSpacing.sm),
-
-                // Promo card
-                AppCard(
-                  onTap: () => context.push('/shop'),
-                  backgroundColor: AppColors.surface,
+          // Promo card (grounded VFX studio gradient backdrop)
+          AppEntrance(
+            index: 2,
+            child: Pressable(
+              pressedScale: AppMotion.pressScaleCard,
+              child: GestureDetector(
+                onTap: () {
+                  selectionHaptic();
+                  context.push('/shop');
+                },
+                child: MmrVfxBackdrop(
+                  padding: const EdgeInsets.all(AppSpacing.lg),
                   child: Row(
                     children: [
                       Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            const AppStatusBadge(
-                              label: 'No file needed',
-                              tone: AppBadgeTone.success,
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: AppSpacing.sm + 2,
+                                vertical: AppSpacing.xs,
+                              ),
+                              decoration: BoxDecoration(
+                                color: AppColors.vfxIce.withValues(alpha: 0.16),
+                                borderRadius: AppRadius.brFull,
+                                border: Border.all(
+                                  color:
+                                      AppColors.vfxIce.withValues(alpha: 0.35),
+                                ),
+                              ),
+                              child: Text(
+                                'No file needed',
+                                style: AppTypography.labelSm.copyWith(
+                                  color: AppColors.vfxIce,
+                                  fontSize: 11,
+                                ),
+                              ),
                             ),
                             const SizedBox(height: AppSpacing.sm),
                             Text(
                               'Anime tees & Capstone 3D kits',
-                              style: AppTypography.h3,
+                              style: AppTypography.h3.copyWith(
+                                color: AppColors.surface,
+                              ),
                             ),
                             const SizedBox(height: AppSpacing.xs),
                             Text(
                               'Pick a print-ready design and order in taps.',
-                              style: AppTypography.bodySm,
+                              style: AppTypography.bodySm.copyWith(
+                                color: AppColors.surface.withValues(alpha: 0.78),
+                              ),
                             ),
                           ],
                         ),
                       ),
                       const SizedBox(width: AppSpacing.md),
-                      const Row(
+                      Row(
                         children: [
                           Text(
                             'Explore',
-                            style: TextStyle(
-                              color: AppColors.accent,
+                            style: AppTypography.labelMd.copyWith(
+                              color: AppColors.vfxIce,
                               fontWeight: FontWeight.w600,
                               fontSize: 13,
                             ),
                           ),
-                          SizedBox(width: 4),
-                          Icon(
+                          const SizedBox(width: 4),
+                          const Icon(
                             Icons.arrow_forward,
                             size: 16,
-                            color: AppColors.accent,
+                            color: AppColors.vfxIce,
                           ),
                         ],
                       ),
                     ],
                   ),
                 ),
-                const SizedBox(height: AppSpacing.md),
+              ),
+            ),
+          ),
+          const SizedBox(height: AppSpacing.md),
 
-                // Featured 3-card strip
-                Row(
+          // Featured 3-card strip
+          Row(
+            children: [
+              for (var i = 0; i < featuredShop.length; i++) ...[
+                Expanded(
+                  child: AppCard(
+                    padding: const EdgeInsets.all(AppSpacing.sm + 2),
+                    onTap: () => context.push('/shop'),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        AppMediaSlot(
+                          icon: featuredShop[i].serviceType ==
+                                  PrintServiceType.threeDPrinting
+                              ? Icons.view_in_ar_outlined
+                              : Icons.checkroom_outlined,
+                          caption: featuredShop[i].title,
+                          height: isWide ? 102 : 68,
+                        ),
+                        const SizedBox(height: AppSpacing.sm),
+                        Text(
+                          featuredShop[i].category,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppTypography.bodySm.copyWith(
+                            fontSize: 11,
+                            color: AppColors.accent,
+                          ),
+                        ),
+                        Text(
+                          featuredShop[i].title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppTypography.labelMd.copyWith(fontSize: 13),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          '₱${featuredShop[i].pricePhp}',
+                          style: AppTypography.labelSm.copyWith(
+                            color: AppColors.primary,
+                            fontFeatures: AppTypography.tabular,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                if (i < featuredShop.length - 1)
+                  const SizedBox(width: AppSpacing.sm),
+              ],
+            ],
+          ),
+        ],
+      );
+    }
+
+    return Scaffold(
+      body: SingleChildScrollView(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            // Full-bleed Atmospheric VFX Header + Hero Zone
+            MmrVfxHeroZone(
+              padding: EdgeInsets.symmetric(
+                horizontal: isWide ? AppSpacing.xxl : AppSpacing.lg,
+                vertical: isWide ? AppSpacing.xl : AppSpacing.lg,
+              ),
+              child: AdaptivePageContainer(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    for (var i = 0; i < featuredShop.length; i++) ...[
-                      Expanded(
-                        child: AppCard(
-                          padding: const EdgeInsets.all(AppSpacing.sm + 2),
-                          onTap: () => context.push('/shop'),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              AppMediaSlot(
-                                icon: featuredShop[i].serviceType ==
-                                        PrintServiceType.threeDPrinting
-                                    ? Icons.view_in_ar_outlined
-                                    : Icons.checkroom_outlined,
-                                caption: featuredShop[i].category,
-                                height: 68,
-                              ),
-                              const SizedBox(height: AppSpacing.sm),
-                              Text(
-                                featuredShop[i].category,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: AppTypography.bodySm.copyWith(
-                                  fontSize: 11,
-                                  color: AppColors.accent,
+                    if (showMobileTopIdentity) ...[
+                      Row(
+                        children: [
+                          const MmrBrandMark(size: 36, onDark: true),
+                          const SizedBox(width: AppSpacing.sm + 2),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'MMR Printing',
+                                  style: AppTypography.labelMd.copyWith(
+                                    color: AppColors.surface,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                                Row(
+                                  children: [
+                                    const Icon(
+                                      Icons.location_on_outlined,
+                                      size: 13,
+                                      color: AppColors.vfxIce,
+                                    ),
+                                    const SizedBox(width: 3),
+                                    Flexible(
+                                      child: Text(
+                                        'Apokon, Tagum City',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: AppTypography.bodySm.copyWith(
+                                          color: AppColors.vfxIce,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ],
+                            ),
+                          ),
+                          MmrHeaderActionPill(
+                            label: 'Chat',
+                            icon: Icons.chat_bubble,
+                            accent: true,
+                            badgeCount: store.totalCustomerUnreadMessages,
+                            onPressed: () {
+                              final targetId = activeOrder?.id ?? 'ord_0241';
+                              context.push('/chat/$targetId');
+                            },
+                          ),
+                          const SizedBox(width: AppSpacing.sm),
+                          PopupMenuButton<String>(
+                            tooltip: 'Account menu',
+                            onSelected: (value) {
+                              if (value == 'sync') {
+                                showBackendSyncSheet(context);
+                              } else if (value == 'admin') {
+                                store.toggleStudioAdminMode(true);
+                                context.go('/admin/orders');
+                              } else if (value == 'sign_out') {
+                                store.signOut();
+                                context.go('/welcome');
+                              }
+                            },
+                            itemBuilder: (context) => [
+                              PopupMenuItem(
+                                value: 'sync',
+                                child: ListTile(
+                                  dense: true,
+                                  contentPadding: EdgeInsets.zero,
+                                  leading: Icon(
+                                    store.isBackendConnected
+                                        ? Icons.cloud_done_outlined
+                                        : Icons.cloud_sync_outlined,
+                                  ),
+                                  title: Text(
+                                    store.isBackendConnected
+                                        ? 'Cloudflare Sync (Live)'
+                                        : 'Cloudflare Sync',
+                                  ),
                                 ),
                               ),
-                              Text(
-                                featuredShop[i].title,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: AppTypography.labelMd.copyWith(
-                                  fontSize: 13,
+                              const PopupMenuItem(
+                                value: 'admin',
+                                child: ListTile(
+                                  dense: true,
+                                  contentPadding: EdgeInsets.zero,
+                                  leading: Icon(
+                                    Icons.admin_panel_settings_outlined,
+                                  ),
+                                  title: Text('Switch to Admin Studio'),
                                 ),
                               ),
-                              const SizedBox(height: 2),
-                              Text(
-                                '₱${featuredShop[i].pricePhp}',
-                                style: AppTypography.labelSm.copyWith(
-                                  color: AppColors.primary,
+                              const PopupMenuItem(
+                                value: 'sign_out',
+                                child: ListTile(
+                                  dense: true,
+                                  contentPadding: EdgeInsets.zero,
+                                  leading: Icon(Icons.logout),
+                                  title: Text('Sign out'),
                                 ),
                               ),
                             ],
+                            child: Container(
+                              width: 36,
+                              height: 36,
+                              alignment: Alignment.center,
+                              decoration: BoxDecoration(
+                                color: AppColors.surface.withValues(alpha: 0.15),
+                                shape: BoxShape.circle,
+                                border: Border.all(
+                                  color:
+                                      AppColors.surface.withValues(alpha: 0.28),
+                                ),
+                              ),
+                              child: Text(
+                                user?.initials ?? 'MA',
+                                style: AppTypography.labelSm.copyWith(
+                                  color: AppColors.surface,
+                                ),
+                              ),
+                            ),
                           ),
+                        ],
+                      ),
+                      const SizedBox(height: AppSpacing.xl),
+                    ],
+
+                    // Adaptive Hero Row: horizontal on desktop/tablet, stacked on mobile
+                    if (isWide)
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'HI, ${(user?.firstName ?? 'Michael').toUpperCase()} · APOKON, TAGUM CITY',
+                                  style: AppTypography.labelSm.copyWith(
+                                    color: AppColors.vfxIce,
+                                    letterSpacing: 0.7,
+                                  ),
+                                ),
+                                const SizedBox(height: AppSpacing.xs),
+                                Text(
+                                  'What will you print today?',
+                                  style: AppTypography.h1.copyWith(
+                                    color: AppColors.surface,
+                                  ),
+                                ),
+                                const SizedBox(height: AppSpacing.xs),
+                                Text(
+                                  'Custom 3D parts and apparel printed locally in Tagum.',
+                                  style: AppTypography.bodyMd.copyWith(
+                                    color: AppColors.surface
+                                        .withValues(alpha: 0.85),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: AppSpacing.xl),
+                          AppButton(
+                            label: 'Start a new print',
+                            tone: AppButtonTone.secondary,
+                            leadingIcon: Icons.add_box_outlined,
+                            trailingIcon: Icons.arrow_forward,
+                            expanded: false,
+                            onPressed: () => context.go('/print'),
+                          ),
+                        ],
+                      )
+                    else ...[
+                      Text(
+                        'HI, ${(user?.firstName ?? 'Michael').toUpperCase()}',
+                        style: AppTypography.labelSm.copyWith(
+                          color: AppColors.vfxIce,
+                          letterSpacing: 0.7,
                         ),
                       ),
-                      if (i < featuredShop.length - 1)
-                        const SizedBox(width: AppSpacing.sm),
+                      const SizedBox(height: AppSpacing.xs),
+                      Text(
+                        'What will you print today?',
+                        style: AppTypography.h1.copyWith(
+                          color: AppColors.surface,
+                        ),
+                      ),
+                      const SizedBox(height: AppSpacing.xs),
+                      Text(
+                        'Custom 3D parts and apparel printed locally in Tagum.',
+                        style: AppTypography.bodyMd.copyWith(
+                          color: AppColors.surface.withValues(alpha: 0.85),
+                        ),
+                      ),
+                      const SizedBox(height: AppSpacing.lg),
+                      AppButton(
+                        label: 'Start a new print',
+                        tone: AppButtonTone.secondary,
+                        leadingIcon: Icons.add_box_outlined,
+                        trailingIcon: Icons.arrow_forward,
+                        onPressed: () => context.go('/print'),
+                      ),
                     ],
                   ],
                 ),
-              ],
+              ),
             ),
-          ),
+
+            // Adaptive Main Dashboard Body
+            AdaptivePageContainer(
+              padding: AppBreakpoints.pagePadding(context),
+              child: isWide
+                  ? AdaptiveSplitPane(
+                      breakpoint: 720,
+                      primaryFlex: 7,
+                      secondaryFlex: 5,
+                      primary: buildServicesAndShopColumn(),
+                      secondary: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          buildActiveOrderSection(),
+                          const SizedBox(height: AppSpacing.lg),
+                          buildQuickActionsCard(),
+                        ],
+                      ),
+                    )
+                  : Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        buildActiveOrderSection(),
+                        const SizedBox(height: AppSpacing.xl),
+                        buildServicesAndShopColumn(),
+                      ],
+                    ),
+            ),
+          ],
         ),
       ),
     );

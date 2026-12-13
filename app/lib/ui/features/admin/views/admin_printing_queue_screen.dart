@@ -3,6 +3,8 @@ import 'package:go_router/go_router.dart';
 
 import '../../../../data/repositories/mmr_store.dart';
 import '../../../../domain/models/models.dart';
+import '../../../core/layout/app_breakpoints.dart';
+import '../../../core/motion/app_motion_widgets.dart';
 import '../../../core/theme/app_tokens.dart';
 import '../../../core/widgets/app_buttons.dart';
 import '../../../core/widgets/app_cards.dart';
@@ -41,183 +43,190 @@ class _AdminPrintingQueueScreenState extends State<AdminPrintingQueueScreen> {
       'Bagged & tagged ${order.orderCode}',
     ];
 
-    return Scaffold(
-      body: SafeArea(
-        child: MobileSafeBody(
-          child: ListView(
-            padding: const EdgeInsets.all(AppSpacing.lg),
+    final stationCard = AppCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
             children: [
-              AdminStageHeader(
-                title: 'Printing queue',
-                order: order,
-                stageLabel: 'Stage 3/4',
-                activeTab: 'printing',
+              AppMediaSlot(
+                icon: order.serviceType == PrintServiceType.threeDPrinting
+                    ? Icons.view_in_ar_outlined
+                    : Icons.checkroom_outlined,
+                caption: order.orderCode,
+                width: 56,
+                height: 56,
               ),
-              const SizedBox(height: AppSpacing.lg),
-
-              AppCard(
+              const SizedBox(width: AppSpacing.md),
+              Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Row(
-                      children: [
-                        AppMediaSlot(
-                          icon: order.serviceType ==
-                                  PrintServiceType.threeDPrinting
-                              ? Icons.view_in_ar_outlined
-                              : Icons.checkroom_outlined,
-                          caption: order.orderCode,
-                          width: 56,
-                          height: 56,
-                        ),
-                        const SizedBox(width: AppSpacing.md),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(order.title, style: AppTypography.h3),
-                              Text(
-                                '${order.specSummary} · ₱${order.pricePhp}',
-                                style: AppTypography.bodySm,
-                              ),
-                            ],
-                          ),
-                        ),
-                        AppStatusBadge.fromOrderStatus(order.status),
-                      ],
-                    ),
-                    const SizedBox(height: AppSpacing.lg),
-
-                    AppLabeledField(
-                      label: 'Assigned station',
-                      child: DropdownButtonFormField<String>(
-                        key: ValueKey(order.assignedStation),
-                        initialValue: _stations.contains(order.assignedStation)
-                            ? order.assignedStation
-                            : _stations.first,
-                        items: [
-                          for (final s in _stations)
-                            DropdownMenuItem(value: s, child: Text(s)),
-                        ],
-                        onChanged: (station) {
-                          if (station != null) {
-                            store.updatePrintingQueueState(
-                              order.id,
-                              assignedStation: station,
-                            );
-                          }
-                        },
-                      ),
-                    ),
-                    const SizedBox(height: AppSpacing.lg),
-
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Expanded(
-                          child: Text(
-                            order.layerProgressLabel,
-                            style: AppTypography.labelMd.copyWith(fontSize: 13),
-                          ),
-                        ),
-                        Text(
-                          '${order.printProgressPct}%',
-                          style: AppTypography.labelSm.copyWith(
-                            color: AppColors.accent,
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: AppSpacing.sm),
-                    ClipRRect(
-                      borderRadius: AppRadius.brFull,
-                      child: LinearProgressIndicator(
-                        value: order.printProgressPct / 100,
-                        minHeight: 8,
-                        backgroundColor: AppColors.borderSubtle,
-                        color: AppColors.accent,
-                      ),
-                    ),
-                    const SizedBox(height: AppSpacing.md),
-
-                    Row(
-                      children: [
-                        for (final sub in _substages) ...[
-                          Expanded(
-                            child: AppFilterChip(
-                              label: sub,
-                              selected: order.printSubstage == sub,
-                              onTap: () => store.updatePrintingQueueState(
-                                order.id,
-                                printSubstage: sub,
-                              ),
-                            ),
-                          ),
-                          if (sub != _substages.last)
-                            const SizedBox(width: AppSpacing.xs + 2),
-                        ],
-                      ],
+                    Text(order.title, style: AppTypography.h3),
+                    Text(
+                      '${order.specSummary} · ₱${order.pricePhp}',
+                      style: AppTypography.bodySm,
                     ),
                   ],
                 ),
               ),
-              const SizedBox(height: AppSpacing.md),
+              AppStatusBadge.fromOrderStatus(order.status),
+            ],
+          ),
+          const SizedBox(height: AppSpacing.lg),
 
-              AppCard(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('Quality check before pickup', style: AppTypography.h3),
-                    const SizedBox(height: AppSpacing.sm),
-                    for (var i = 0; i < qcLabels.length; i++)
-                      CheckboxListTile(
-                        dense: true,
-                        contentPadding: EdgeInsets.zero,
-                        controlAffinity: ListTileControlAffinity.leading,
-                        value: i < order.qcChecks.length
-                            ? order.qcChecks[i]
-                            : false,
-                        title: Text(qcLabels[i], style: AppTypography.bodyMd),
-                        onChanged: (checked) {
-                          final updated = List<bool>.from(order.qcChecks);
-                          updated[i] = checked ?? false;
-                          store.updatePrintingQueueState(
-                            order.id,
-                            qcChecks: updated,
-                          );
-                        },
-                      ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: AppSpacing.md),
-
-              if (_movedToPickupBanner) ...[
-                AppInlineAlertBanner(
-                  message: 'Moved to Pickup ready.',
-                  actionLabel: 'Open Pickup',
-                  onAction: () =>
-                      context.go('/admin/orders/${order.id}/pickup'),
-                ),
-                const SizedBox(height: AppSpacing.md),
+          AppLabeledField(
+            label: 'Assigned station',
+            child: DropdownButtonFormField<String>(
+              key: ValueKey(order.assignedStation),
+              initialValue: _stations.contains(order.assignedStation)
+                  ? order.assignedStation
+                  : _stations.first,
+              items: [
+                for (final s in _stations)
+                  DropdownMenuItem(value: s, child: Text(s)),
               ],
-
-              AppButton(
-                label: 'Mark ready for pickup',
-                tone: AppButtonTone.accent,
-                leadingIcon: Icons.inventory_2_outlined,
-                onPressed: () async {
-                  await store.updateOrderStatus(
+              onChanged: (station) {
+                if (station != null) {
+                  store.updatePrintingQueueState(
                     order.id,
-                    OrderStatus.pickupReady,
+                    assignedStation: station,
                   );
-                  if (!mounted) return;
-                  setState(() => _movedToPickupBanner = true);
-                },
+                }
+              },
+            ),
+          ),
+          const SizedBox(height: AppSpacing.lg),
+
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Expanded(
+                child: Text(
+                  order.layerProgressLabel,
+                  style: AppTypography.labelMd.copyWith(fontSize: 13),
+                ),
+              ),
+              AnimatedCount(
+                value: order.printProgressPct,
+                suffix: '%',
+                style: AppTypography.labelSm.copyWith(
+                  color: AppColors.accent,
+                ),
               ),
             ],
           ),
+          const SizedBox(height: AppSpacing.sm),
+          AnimatedProgressBar(
+            value: order.printProgressPct / 100,
+            height: 8,
+            color: order.printProgressPct >= 100
+                ? AppColors.success
+                : AppColors.accent,
+          ),
+          const SizedBox(height: AppSpacing.md),
+
+          Row(
+            children: [
+              for (final sub in _substages) ...[
+                Expanded(
+                  child: AppFilterChip(
+                    label: sub,
+                    selected: order.printSubstage == sub,
+                    onTap: () => store.updatePrintingQueueState(
+                      order.id,
+                      printSubstage: sub,
+                    ),
+                  ),
+                ),
+                if (sub != _substages.last)
+                  const SizedBox(width: AppSpacing.xs + 2),
+              ],
+            ],
+          ),
+        ],
+      ),
+    );
+
+    final qcColumn = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        AppCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('Quality check before pickup', style: AppTypography.h3),
+              const SizedBox(height: AppSpacing.sm),
+              for (var i = 0; i < qcLabels.length; i++)
+                CheckboxListTile(
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  controlAffinity: ListTileControlAffinity.leading,
+                  value: i < order.qcChecks.length ? order.qcChecks[i] : false,
+                  title: Text(qcLabels[i], style: AppTypography.bodyMd),
+                  onChanged: (checked) {
+                    final updated = List<bool>.from(order.qcChecks);
+                    updated[i] = checked ?? false;
+                    store.updatePrintingQueueState(
+                      order.id,
+                      qcChecks: updated,
+                    );
+                  },
+                ),
+            ],
+          ),
         ),
+        const SizedBox(height: AppSpacing.md),
+        if (_movedToPickupBanner) ...[
+          AppInlineAlertBanner(
+            message: 'Moved to Pickup ready.',
+            actionLabel: 'Open Pickup',
+            onAction: () => context.go('/admin/orders/${order.id}/pickup'),
+          ),
+          const SizedBox(height: AppSpacing.md),
+        ],
+        AppButton(
+          label: 'Mark ready for pickup',
+          tone: AppButtonTone.accent,
+          leadingIcon: Icons.inventory_2_outlined,
+          onPressed: () async {
+            await store.updateOrderStatus(
+              order.id,
+              OrderStatus.pickupReady,
+            );
+            if (!mounted) return;
+            setState(() => _movedToPickupBanner = true);
+          },
+        ),
+      ],
+    );
+
+    return Scaffold(
+      body: Column(
+        children: [
+          AdminStageHeader(
+            title: 'Printing queue',
+            order: order,
+            stageLabel: 'Stage 3/4',
+            activeTab: 'printing',
+          ),
+          Expanded(
+            child: ListView(
+              padding: AppBreakpoints.pagePadding(context),
+              children: [
+                AdaptivePageContainer(
+                  child: AdaptiveSplitPane(
+                    breakpoint: 860,
+                    primaryFlex: 6,
+                    secondaryFlex: 5,
+                    primary: stationCard,
+                    secondary: qcColumn,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }

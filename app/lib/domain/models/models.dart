@@ -1,4 +1,8 @@
+import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
+
+import '../services/stl_mesh_parser.dart';
 
 enum PrintServiceType {
   threeDPrinting('3d_printing', '3D Printing'),
@@ -45,6 +49,31 @@ class AppUser {
     this.customerTag = 'Customer',
   });
 
+  factory AppUser.fromApiJson(Map<String, dynamic> json) {
+    final roleStr = (json['role'] as String?) ?? 'customer';
+    return AppUser(
+      id: (json['id'] as String?) ?? 'usr_michael',
+      fullName: (json['full_name'] as String?) ?? 'Michael Alcantara',
+      email: (json['email'] as String?) ?? 'michael@example.com',
+      role: roleStr == 'admin'
+          ? UserRole.admin
+          : (roleStr == 'guest' ? UserRole.guest : UserRole.customer),
+      customerTag: (json['customer_tag'] as String?) ?? 'Customer',
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'full_name': fullName,
+        'email': email,
+        'role': switch (role) {
+          UserRole.admin => 'admin',
+          UserRole.guest => 'guest',
+          UserRole.customer => 'customer',
+        },
+        'customer_tag': customerTag,
+      };
+
   final String id;
   final String fullName;
   final String email;
@@ -83,7 +112,39 @@ class SavedDesign {
     this.infill = '20% Gyroid',
     this.printSize = '10 × 10 cm',
     this.printMethod = 'DTF Transfer',
+    this.previewBytes,
+    this.remoteFileUrl,
+    this.stlMesh,
   });
+
+  factory SavedDesign.fromApiJson(
+    Map<String, dynamic> json, {
+    String? resolvedFileUrl,
+  }) {
+    final service = PrintServiceType.fromApi(json['service_type'] as String?);
+    final is3d = service == PrintServiceType.threeDPrinting;
+    return SavedDesign(
+      id: (json['id'] as String?) ?? 'des_remote',
+      title: (json['title'] as String?) ?? 'Untitled design',
+      serviceType: service,
+      fileFormat: (json['file_format'] as String?) ?? (is3d ? 'STL' : 'PNG'),
+      specSummary: (json['spec_summary'] as String?) ?? '',
+      materialOrFabric:
+          (json['material_or_fabric'] as String?) ?? (is3d ? 'PLA+' : '100% Cotton'),
+      dimensionsOrDpi: (json['dimensions_or_dpi'] as String?) ?? '',
+      fileSizeLabel: (json['file_size_label'] as String?) ?? '3.8 MB',
+      savedAgoLabel: 'Synced from D1',
+      colorOption:
+          (json['color_option'] as String?) ?? (is3d ? 'Ice Blue PLA' : 'Jet Black'),
+      placement: json['placement'] as String?,
+      notes: (json['notes'] as String?) ?? '',
+      verifiedLabel: (json['verified_label'] as String?) ??
+          (is3d ? 'Manifold mesh' : 'High-res artwork'),
+      verifiedSubtitle: (json['verified_subtitle'] as String?) ??
+          (is3d ? 'Ready for slicing' : '300 DPI · Ready for print'),
+      remoteFileUrl: resolvedFileUrl,
+    );
+  }
 
   final String id;
   final String title;
@@ -104,6 +165,9 @@ class SavedDesign {
   final String infill;
   final String printSize;
   final String printMethod;
+  final Uint8List? previewBytes;
+  final String? remoteFileUrl;
+  final ParsedStlMesh? stlMesh;
 
   bool get is3d => serviceType == PrintServiceType.threeDPrinting;
 
@@ -112,6 +176,9 @@ class SavedDesign {
     String? colorOption,
     String? placement,
     String? notes,
+    Uint8List? previewBytes,
+    String? remoteFileUrl,
+    ParsedStlMesh? stlMesh,
   }) {
     return SavedDesign(
       id: id,
@@ -133,6 +200,9 @@ class SavedDesign {
       infill: infill,
       printSize: printSize,
       printMethod: printMethod,
+      previewBytes: previewBytes ?? this.previewBytes,
+      remoteFileUrl: remoteFileUrl ?? this.remoteFileUrl,
+      stlMesh: stlMesh ?? this.stlMesh,
     );
   }
 }
@@ -151,6 +221,21 @@ class ShopProduct {
     this.photoPreset = 'anime_tee',
     this.isLive = true,
   });
+
+  factory ShopProduct.fromApiJson(Map<String, dynamic> json) {
+    return ShopProduct(
+      id: (json['id'] as String?) ?? 'prod_remote',
+      title: (json['title'] as String?) ?? 'Shop Design',
+      serviceType: PrintServiceType.fromApi(json['service_type'] as String?),
+      category: (json['category'] as String?) ?? 'Anime',
+      materialSpec: (json['material_spec'] as String?) ?? 'Standard',
+      pricePhp: (json['price_php'] as num?)?.toInt() ?? 349,
+      rating: (json['rating'] as num?)?.toDouble() ?? 4.9,
+      reviewCount: (json['review_count'] as num?)?.toInt() ?? 1,
+      photoPreset: (json['photo_preset'] as String?) ?? 'anime_tee',
+      isLive: (json['is_live'] as num?)?.toInt() != 0,
+    );
+  }
 
   final String id;
   final String title;
@@ -177,6 +262,20 @@ class OrderMessage {
     this.proofCardSubtitle,
     this.proofApproved = false,
   });
+
+  factory OrderMessage.fromApiJson(Map<String, dynamic> json) {
+    return OrderMessage(
+      id: (json['id'] as String?) ?? 'msg_remote',
+      orderId: (json['order_id'] as String?) ?? 'ord_0241',
+      isFromStudio: (json['sender_role'] as String?) == 'studio',
+      senderName: (json['sender_name'] as String?) ?? 'MMR Printing',
+      body: (json['body'] as String?) ?? '',
+      timestampLabel: 'Synced',
+      proofCardTitle: json['proof_card_title'] as String?,
+      proofCardSubtitle: json['proof_card_subtitle'] as String?,
+      proofApproved: (json['proof_approved'] as num?)?.toInt() == 1,
+    );
+  }
 
   final String id;
   final String orderId;
@@ -236,6 +335,67 @@ class PrintOrder {
     this.isCurrentCustomer = true,
   });
 
+  factory PrintOrder.fromApiJson(
+    Map<String, dynamic> json, {
+    String currentUserId = 'usr_michael',
+  }) {
+    final customerName = (json['customer_name'] as String?) ?? 'Michael A.';
+    final parts = customerName.trim().split(RegExp(r'\s+'));
+    final initials = parts.length >= 2
+        ? '${parts[0][0]}${parts[1][0]}'.toUpperCase()
+        : (customerName.isEmpty ? 'MA' : customerName[0].toUpperCase());
+
+    List<bool> parseBoolList(dynamic raw, List<bool> fallback) {
+      if (raw is String && raw.isNotEmpty) {
+        try {
+          final decoded = jsonDecode(raw);
+          if (decoded is List) {
+            return decoded.map((e) => e == true).toList();
+          }
+        } catch (_) {}
+      }
+      return fallback;
+    }
+
+    final userId = (json['user_id'] as String?) ?? 'usr_michael';
+    return PrintOrder(
+      id: (json['id'] as String?) ?? 'ord_remote',
+      orderCode: (json['order_code'] as String?) ?? 'MMR-0000',
+      customerName: customerName,
+      customerInitials: initials,
+      customerBadge: (json['customer_badge'] as String?) ?? 'Customer',
+      title: (json['title'] as String?) ?? 'Custom Print',
+      serviceType: PrintServiceType.fromApi(json['service_type'] as String?),
+      specSummary: (json['spec_summary'] as String?) ?? '',
+      quantity: (json['quantity'] as num?)?.toInt() ?? 1,
+      pricePhp: (json['price_php'] as num?)?.toInt() ?? 349,
+      status: OrderStatus.fromApi(json['status'] as String?),
+      etaOrNote: (json['eta_or_note'] as String?) ?? '',
+      pickupCode: (json['pickup_code'] as String?) ?? '',
+      shelfLocation: (json['shelf_location'] as String?) ?? 'Shelf A1',
+      paymentStatus: (json['payment_status'] as String?) ?? 'Pending',
+      assignedStation:
+          (json['assigned_station'] as String?) ?? 'Bambu Lab P1S · Bay 02',
+      printSubstage: (json['print_substage'] as String?) ?? 'Slicing',
+      printProgressPct: (json['print_progress_pct'] as num?)?.toInt() ?? 0,
+      layerProgressLabel:
+          (json['layer_progress_label'] as String?) ?? 'Queued for printing',
+      proofVersion: (json['proof_version'] as String?) ?? 'Proof v2',
+      proofNote: (json['proof_note'] as String?) ?? '',
+      preflightChecks: parseBoolList(
+        json['preflight_checks_json'],
+        const [true, true, false],
+      ),
+      qcChecks: parseBoolList(
+        json['qc_checks_json'],
+        const [false, false, false],
+      ),
+      lastActivityLabel: 'Live D1',
+      threadTag: (json['status_label'] as String?) ?? 'Order',
+      isCurrentCustomer: userId == currentUserId,
+    );
+  }
+
   final String id;
   final String orderCode;
   final String customerName;
@@ -267,6 +427,7 @@ class PrintOrder {
   PrintOrder copyWith({
     OrderStatus? status,
     String? etaOrNote,
+    String? paymentStatus,
     String? assignedStation,
     String? printSubstage,
     int? printProgressPct,
@@ -292,7 +453,7 @@ class PrintOrder {
       etaOrNote: etaOrNote ?? this.etaOrNote,
       pickupCode: pickupCode,
       shelfLocation: shelfLocation,
-      paymentStatus: paymentStatus,
+      paymentStatus: paymentStatus ?? this.paymentStatus,
       assignedStation: assignedStation ?? this.assignedStation,
       printSubstage: printSubstage ?? this.printSubstage,
       printProgressPct: printProgressPct ?? this.printProgressPct,

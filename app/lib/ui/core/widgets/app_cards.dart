@@ -1,15 +1,16 @@
 import 'package:flutter/material.dart';
 
 import '../../../domain/models/models.dart';
+import '../motion/app_motion_widgets.dart';
 import '../theme/app_tokens.dart';
+import 'app_studio_visuals.dart';
 
 enum AppBadgeTone { neutral, accent, success, warning, danger }
 
-/// Standard bordered card container following Stitch Craft System (`rounded-md`, `1px border`, `16px padding`).
-///
-/// PHASE 2 (Claude Opus 5.5): Add subtle layered shadows, hover borders, and
-/// staggered entrance transitions here.
-class AppCard extends StatelessWidget {
+/// Stitch Craft System card primitive: `rounded-md` (16px), crisp 1px border,
+/// subtle grounded shadow (`0 1px 2px rgba(15, 23, 42, 0.04)`), interactive hover
+/// elevation, and tactile press feedback when tappable.
+class AppCard extends StatefulWidget {
   const AppCard({
     super.key,
     required this.child,
@@ -26,31 +27,60 @@ class AppCard extends StatelessWidget {
   final Color? backgroundColor;
 
   @override
-  Widget build(BuildContext context) {
-    final bg = backgroundColor ??
-        (selected ? AppColors.accentSubtle : AppColors.surface);
-    final borderColor = selected ? AppColors.accent : AppColors.border;
+  State<AppCard> createState() => _AppCardState();
+}
 
-    final content = AnimatedContainer(
+class _AppCardState extends State<AppCard> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final interactive = widget.onTap != null;
+    final bg = widget.backgroundColor ??
+        (widget.selected ? AppColors.accentSubtle : AppColors.surface);
+    final borderColor = widget.selected
+        ? AppColors.accent
+        : (_hovered && interactive ? AppColors.borderStrong : AppColors.border);
+
+    final shadows = widget.selected
+        ? AppShadows.cardHover
+        : (_hovered && interactive ? AppShadows.cardHover : AppShadows.card);
+
+    final decorated = AnimatedContainer(
       duration: AppMotion.fast,
       curve: AppMotion.standardCurve,
-      padding: padding,
+      padding: widget.padding,
       decoration: BoxDecoration(
         color: bg,
         borderRadius: AppRadius.brMd,
-        border: Border.all(color: borderColor, width: selected ? 1.5 : 1),
+        border: Border.all(
+          color: borderColor,
+          width: widget.selected ? 1.5 : 1,
+        ),
+        boxShadow: shadows,
       ),
-      child: child,
+      child: widget.child,
     );
 
-    if (onTap == null) return content;
+    if (!interactive) return decorated;
 
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: AppRadius.brMd,
-        child: content,
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: Pressable(
+        pressedScale: AppMotion.pressScaleCard,
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            onTap: () {
+              selectionHaptic();
+              widget.onTap?.call();
+            },
+            borderRadius: AppRadius.brMd,
+            child: decorated,
+          ),
+        ),
       ),
     );
   }
@@ -62,6 +92,7 @@ class AppStatusBadge extends StatelessWidget {
     required this.label,
     this.tone = AppBadgeTone.neutral,
     this.icon,
+    this.showDot = false,
   });
 
   factory AppStatusBadge.fromOrderStatus(OrderStatus status) {
@@ -69,18 +100,22 @@ class AppStatusBadge extends StatelessWidget {
       OrderStatus.quoted => const AppStatusBadge(
           label: 'Quoted',
           tone: AppBadgeTone.neutral,
+          showDot: true,
         ),
       OrderStatus.proofReview => const AppStatusBadge(
           label: 'Proof ready',
           tone: AppBadgeTone.warning,
+          showDot: true,
         ),
       OrderStatus.printing => const AppStatusBadge(
           label: 'Printing',
           tone: AppBadgeTone.accent,
+          showDot: true,
         ),
       OrderStatus.pickupReady => const AppStatusBadge(
           label: 'Pickup ready',
           tone: AppBadgeTone.success,
+          showDot: true,
         ),
       OrderStatus.completed => const AppStatusBadge(
           label: 'Picked up',
@@ -92,6 +127,7 @@ class AppStatusBadge extends StatelessWidget {
   final String label;
   final AppBadgeTone tone;
   final IconData? icon;
+  final bool showDot;
 
   @override
   Widget build(BuildContext context) {
@@ -103,7 +139,8 @@ class AppStatusBadge extends StatelessWidget {
       AppBadgeTone.danger => (AppColors.dangerSubtle, AppColors.danger),
     };
 
-    return Container(
+    return AnimatedContainer(
+      duration: AppMotion.fast,
       padding: const EdgeInsets.symmetric(
         horizontal: AppSpacing.sm + 2,
         vertical: AppSpacing.xs,
@@ -111,17 +148,30 @@ class AppStatusBadge extends StatelessWidget {
       decoration: BoxDecoration(
         color: bg,
         borderRadius: AppRadius.brFull,
+        border: Border.all(color: fg.withValues(alpha: 0.16)),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
+          if (showDot && icon == null) ...[
+            Container(
+              width: 6,
+              height: 6,
+              decoration: BoxDecoration(color: fg, shape: BoxShape.circle),
+            ),
+            const SizedBox(width: 5),
+          ],
           if (icon != null) ...[
             Icon(icon, size: 13, color: fg),
             const SizedBox(width: 4),
           ],
           Text(
             label,
-            style: AppTypography.labelSm.copyWith(color: fg, fontSize: 11),
+            style: AppTypography.labelSm.copyWith(
+              color: fg,
+              fontSize: 11,
+              fontFeatures: AppTypography.tabular,
+            ),
           ),
         ],
       ),
@@ -129,7 +179,7 @@ class AppStatusBadge extends StatelessWidget {
   }
 }
 
-class AppFilterChip extends StatelessWidget {
+class AppFilterChip extends StatefulWidget {
   const AppFilterChip({
     super.key,
     required this.label,
@@ -144,57 +194,91 @@ class AppFilterChip extends StatelessWidget {
   final IconData? icon;
 
   @override
+  State<AppFilterChip> createState() => _AppFilterChipState();
+}
+
+class _AppFilterChipState extends State<AppFilterChip> {
+  bool _hovered = false;
+
+  @override
   Widget build(BuildContext context) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: AppRadius.brSm,
-      child: AnimatedContainer(
-        duration: AppMotion.fast,
-        padding: const EdgeInsets.symmetric(
-          horizontal: AppSpacing.md,
-          vertical: AppSpacing.sm,
-        ),
-        decoration: BoxDecoration(
-          color: selected ? AppColors.primary : AppColors.surface,
-          borderRadius: AppRadius.brSm,
-          border: Border.all(
-            color: selected ? AppColors.primary : AppColors.border,
-          ),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            if (icon != null) ...[
-              Icon(
-                icon,
-                size: 15,
-                color: selected ? AppColors.surface : AppColors.secondary,
+    final bg = widget.selected
+        ? AppColors.primary
+        : (_hovered ? AppColors.neutralBg : AppColors.surface);
+    final borderColor = widget.selected
+        ? AppColors.primary
+        : (_hovered ? AppColors.borderStrong : AppColors.border);
+
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: Pressable(
+        pressedScale: AppMotion.pressScaleButton,
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            onTap: () {
+              selectionHaptic();
+              widget.onTap();
+            },
+            borderRadius: AppRadius.brSm,
+            child: AnimatedContainer(
+              duration: AppMotion.fast,
+              curve: AppMotion.standardCurve,
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppSpacing.md,
+                vertical: AppSpacing.sm,
               ),
-              const SizedBox(width: AppSpacing.xs),
-            ],
-            Flexible(
-              child: Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: AppTypography.labelMd.copyWith(
-                  fontSize: 13,
-                  color: selected ? AppColors.surface : AppColors.secondary,
-                ),
+              decoration: BoxDecoration(
+                color: bg,
+                borderRadius: AppRadius.brSm,
+                border: Border.all(color: borderColor),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  if (widget.icon != null) ...[
+                    Icon(
+                      widget.icon,
+                      size: 15,
+                      color: widget.selected
+                          ? AppColors.surface
+                          : AppColors.secondary,
+                    ),
+                    const SizedBox(width: AppSpacing.xs),
+                  ],
+                  Flexible(
+                    child: Text(
+                      widget.label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTypography.labelMd.copyWith(
+                        fontSize: 13,
+                        fontWeight:
+                            widget.selected ? FontWeight.w600 : FontWeight.w500,
+                        color: widget.selected
+                            ? AppColors.surface
+                            : AppColors.secondary,
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ),
-          ],
+          ),
         ),
       ),
     );
   }
 }
 
-/// Visual artwork / product thumbnail slot.
+/// Studio artwork / product preview slot.
 ///
-/// PHASE 2 (Claude Opus 5.5): Replace with real bundled imagery, hero transitions,
-/// and interactive 3D/apparel mockup canvases.
+/// Renders extracted real Google Stitch studio product photography when a
+/// matching product/design asset exists, with crisp CAD 3D and apparel mockups
+/// as fallback for custom user uploads.
 class AppMediaSlot extends StatelessWidget {
   const AppMediaSlot({
     super.key,
@@ -205,6 +289,7 @@ class AppMediaSlot extends StatelessWidget {
     this.tintColor = AppColors.accentSubtle,
     this.iconColor = AppColors.accent,
     this.badgeText,
+    this.assetPath,
   });
 
   final IconData icon;
@@ -214,9 +299,182 @@ class AppMediaSlot extends StatelessWidget {
   final Color tintColor;
   final Color iconColor;
   final String? badgeText;
+  final String? assetPath;
+
+  bool get _is3d => icon == Icons.view_in_ar_outlined || icon == Icons.view_in_ar;
+  bool get _isApparel =>
+      icon == Icons.checkroom_outlined || icon == Icons.checkroom;
+
+  String? _resolveAssetPath() {
+    if (assetPath != null) return assetPath;
+    final key = '$caption ${badgeText ?? ''}'.toLowerCase();
+    if (key.contains('cyber') || key.contains('ronin') || key.contains('anime')) {
+      return 'assets/images/products/cyber_ronin_tee.jpg';
+    }
+    if (key.contains('stark') || key.contains('marvel')) {
+      return 'assets/images/products/stark_crest_tee.jpg';
+    }
+    if (key.contains('iot') ||
+        key.contains('sensor') ||
+        key.contains('capstone') ||
+        key.contains('enclosure')) {
+      return 'assets/images/products/iot_sensor_case.jpg';
+    }
+    if (key.contains('gear') || key.contains('diy')) {
+      return 'assets/images/products/planetary_gear_kit.jpg';
+    }
+    if (key.contains('tagum') || key.contains('streetwear')) {
+      return 'assets/images/products/tagum_grid_tee.jpg';
+    }
+    if (key.contains('campus') ||
+        key.contains('ridge') ||
+        key.contains('minimalist') ||
+        key.contains('dtf') ||
+        key.contains('t-shirt printing')) {
+      return 'assets/images/products/ridge_campus_tee.jpg';
+    }
+    if (key.contains('wave') ||
+        key.contains('organizer') ||
+        key.contains('desk') ||
+        key.contains('3d printing') ||
+        key.contains('stl')) {
+      return 'assets/images/products/wave_organizer.jpg';
+    }
+    if (key.contains('keycap') || key.contains('resin') || key.contains('3mf')) {
+      return 'assets/images/products/artisan_keycaps.jpg';
+    }
+    return null;
+  }
 
   @override
   Widget build(BuildContext context) {
+    final resolvedAsset = _resolveAssetPath();
+    final isCompactThumb = (width != null && width! <= 64) || height <= 64;
+
+    if (resolvedAsset != null) {
+      return ClipRRect(
+        borderRadius: AppRadius.brSm,
+        child: Container(
+          width: width,
+          height: height,
+          decoration: BoxDecoration(
+            borderRadius: AppRadius.brSm,
+            border: Border.all(color: AppColors.border),
+            color: AppColors.borderSubtle,
+          ),
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              Image.asset(
+                resolvedAsset,
+                fit: BoxFit.cover,
+                errorBuilder: (_, _, _) => Center(
+                  child: Icon(
+                    icon,
+                    size: isCompactThumb ? 22 : 30,
+                    color: _is3d ? AppColors.accent : AppColors.primary,
+                  ),
+                ),
+              ),
+              if (badgeText != null && !isCompactThumb)
+                Positioned(
+                  top: AppSpacing.sm,
+                  left: AppSpacing.sm,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 3,
+                    ),
+                    decoration: BoxDecoration(
+                      color: AppColors.vfxAbyss.withValues(alpha: 0.78),
+                      borderRadius: AppRadius.brFull,
+                      border: Border.all(
+                        color: AppColors.surface.withValues(alpha: 0.25),
+                      ),
+                    ),
+                    child: Text(
+                      badgeText!,
+                      style: AppTypography.labelSm.copyWith(
+                        fontSize: 10,
+                        color: AppColors.surface,
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    // Compact square thumbnails (order cards, admin rows)
+    if (isCompactThumb) {
+      return Container(
+        width: width,
+        height: height,
+        decoration: BoxDecoration(
+          borderRadius: AppRadius.brSm,
+          border: Border.all(
+            color: _is3d
+                ? AppColors.vfxCobalt.withValues(alpha: 0.35)
+                : AppColors.border,
+          ),
+          gradient: _is3d
+              ? const LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: [AppColors.vfxAbyss, AppColors.vfxCobalt],
+                )
+              : const LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: [Color(0xFFF8FAFC), Color(0xFFE2E8F0)],
+                ),
+        ),
+        alignment: Alignment.center,
+        child: Icon(
+          icon,
+          size: 24,
+          color: _is3d ? AppColors.vfxIce : AppColors.primary,
+        ),
+      );
+    }
+
+    // Rich 3D CAD studio thumbnail
+    if (_is3d) {
+      return SizedBox(
+        width: width,
+        height: height,
+        child: Interactive3dModelCanvas(
+          filamentName: caption,
+          modelHint: caption,
+          height: height,
+          badgeText: badgeText,
+        ),
+      );
+    }
+
+    // Rich Apparel tee studio mockup thumbnail
+    if (_isApparel) {
+      final lower = caption.toLowerCase();
+      final placement = lower.contains('back')
+          ? 'Back'
+          : lower.contains('full')
+              ? 'Full'
+              : 'Chest';
+      return SizedBox(
+        width: width,
+        height: height,
+        child: ApparelMockupCanvas(
+          shirtColorName: caption,
+          placement: placement,
+          height: height,
+          badgeText: badgeText,
+        ),
+      );
+    }
+
+    // Fallback grounded studio frame
     return Container(
       width: width,
       height: height,
@@ -231,7 +489,7 @@ class AppMediaSlot extends StatelessWidget {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(icon, size: height > 100 ? 36 : 24, color: iconColor),
+                Icon(icon, size: height > 100 ? 34 : 24, color: iconColor),
                 if (height >= 72) ...[
                   const SizedBox(height: 4),
                   Padding(
@@ -257,7 +515,7 @@ class AppMediaSlot extends StatelessWidget {
               child: Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                 decoration: BoxDecoration(
-                  color: AppColors.surface.withValues(alpha: 0.92),
+                  color: AppColors.surface.withValues(alpha: 0.94),
                   borderRadius: AppRadius.brFull,
                   border: Border.all(color: AppColors.border),
                 ),
@@ -276,27 +534,47 @@ class AppMediaSlot extends StatelessWidget {
   }
 }
 
-/// Brand mark tile for MMR Printing headers and auth screens.
+/// Craft emblem for MMR Printing headers and auth surfaces using the real
+/// transparent MMR logo extracted from Stitch with a clean fallback mark.
 class MmrBrandMark extends StatelessWidget {
-  const MmrBrandMark({super.key, this.size = 36});
+  const MmrBrandMark({super.key, this.size = 36, this.onDark = false});
   final double size;
+  final bool onDark;
 
   @override
   Widget build(BuildContext context) {
     return Container(
       width: size,
       height: size,
+      padding: const EdgeInsets.all(3),
       decoration: BoxDecoration(
-        color: AppColors.primary,
         borderRadius: AppRadius.brXs,
+        gradient: onDark
+            ? null
+            : const LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [AppColors.vfxAbyss, AppColors.vfxCobalt],
+              ),
+        color: onDark ? AppColors.surface.withValues(alpha: 0.1) : null,
+        border: Border.all(
+          color: AppColors.vfxIce.withValues(alpha: onDark ? 0.35 : 0.28),
+        ),
+        boxShadow: onDark ? null : AppShadows.card,
       ),
-      alignment: Alignment.center,
-      child: Text(
-        'M',
-        style: AppTypography.h3.copyWith(
-          color: AppColors.surface,
-          fontWeight: FontWeight.w800,
-          fontSize: size * 0.5,
+      child: Image.asset(
+        'assets/images/mmr_logo.png',
+        fit: BoxFit.contain,
+        errorBuilder: (_, _, _) => Center(
+          child: Text(
+            'M',
+            style: AppTypography.h3.copyWith(
+              color: AppColors.surface,
+              fontWeight: FontWeight.w700,
+              fontSize: size * 0.48,
+              height: 1,
+            ),
+          ),
         ),
       ),
     );

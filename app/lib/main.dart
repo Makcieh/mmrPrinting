@@ -31,6 +31,9 @@ class _MmrPrintingAppState extends State<MmrPrintingApp> {
   void initState() {
     super.initState();
     _store = MmrStore();
+    if (_store.backendUrl.isNotEmpty) {
+      _store.syncWithBackend();
+    }
     _router = createMmrRouter(initialLocation: widget.initialLocation);
   }
 
