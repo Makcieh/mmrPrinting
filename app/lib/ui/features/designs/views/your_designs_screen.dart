@@ -183,8 +183,9 @@ class _YourDesignsScreenState extends State<YourDesignsScreen> {
                               : Icons.checkroom_outlined,
                           caption: activeDesign.title,
                           height: 196,
-                          badgeText:
-                              activeDesign.is3d ? '3D model' : 'T-shirt art',
+                          badgeText: activeDesign.isBlenderSource
+                              ? 'Blender (.blend)'
+                              : (activeDesign.is3d ? '3D model' : 'T-shirt art'),
                         ),
                         const SizedBox(height: AppSpacing.lg),
                         Text(activeDesign.title, style: AppTypography.h2),
@@ -308,7 +309,9 @@ class _YourDesignsScreenState extends State<YourDesignsScreen> {
                                 : Icons.checkroom_outlined,
                             caption: item.title,
                             height: 112,
-                            badgeText: item.is3d ? '3D model' : 'T-shirt art',
+                            badgeText: item.isBlenderSource
+                                ? 'Blender'
+                                : (item.is3d ? '3D model' : 'T-shirt art'),
                           ),
                           const SizedBox(height: AppSpacing.sm),
                           Text(

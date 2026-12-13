@@ -6,11 +6,11 @@ import 'package:web/web.dart' as web;
 
 import 'design_file_picker.dart';
 
-Future<PickedDesignFile?> pickDesignFile() async {
+Future<PickedDesignFile?> pickDesignFile({String? accept}) async {
   final completer = Completer<PickedDesignFile?>();
   final input = web.HTMLInputElement()
     ..type = 'file'
-    ..accept = '.stl,.3mf,.png,.jpg,.jpeg,.pdf';
+    ..accept = accept ?? DesignFilePicker.defaultAccept;
 
   input.onchange = (web.Event _) {
     final files = input.files;

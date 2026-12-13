@@ -21,6 +21,7 @@ import '../../features/new_print/views/new_print_quote_screen.dart';
 import '../../features/new_print/views/new_print_service_screen.dart';
 import '../../features/orders/views/order_statuses_screen.dart';
 import '../../features/shop/views/ready_made_shop_screen.dart';
+import '../../features/shop/views/shop_product_detail_screen.dart';
 import '../motion/app_motion_widgets.dart';
 import '../theme/app_tokens.dart';
 import 'app_shells.dart';
@@ -118,6 +119,15 @@ GoRouter createMmrRouter({String initialLocation = '/welcome'}) {
             buildAppPage(state: state, child: const ReadyMadeShopScreen()),
       ),
       GoRoute(
+        path: '/shop/:id',
+        pageBuilder: (context, state) => buildAppPage(
+          state: state,
+          child: ShopProductDetailScreen(
+            productId: state.pathParameters['id'] ?? 'prod_cyber_ronin',
+          ),
+        ),
+      ),
+      GoRoute(
         path: '/print/design',
         pageBuilder: (context, state) =>
             buildAppPage(state: state, child: const NewPrintDesignScreen()),
@@ -138,6 +148,15 @@ GoRouter createMmrRouter({String initialLocation = '/welcome'}) {
           state: state,
           child: DesignPreview3dScreen(
             designId: state.pathParameters['id'] ?? 'des_wave',
+          ),
+        ),
+      ),
+      GoRoute(
+        path: '/orders/:orderId/preview-3d',
+        pageBuilder: (context, state) => buildAppPage(
+          state: state,
+          child: DesignPreview3dScreen(
+            orderId: state.pathParameters['orderId'] ?? 'ord_0243',
           ),
         ),
       ),

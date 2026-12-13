@@ -18,14 +18,19 @@ class NewPrintDesignScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final store = MmrScope.of(context);
     final draft = store.quoteDraft;
-    final matchingDesigns = store.designs
-        .where((d) => d.serviceType == draft.serviceType)
-        .toList();
+    final matchingDesigns = store.designs.where((d) {
+      if (draft.serviceType == PrintServiceType.designPolish) {
+        return d.serviceType.is3dFamily;
+      }
+      return d.serviceType == draft.serviceType;
+    }).toList();
     final designsToShow =
         matchingDesigns.isEmpty ? store.designs : matchingDesigns;
-    final acceptedFiles = draft.serviceType == PrintServiceType.threeDPrinting
-        ? 'STL or 3MF'
-        : 'PNG or PDF';
+    final acceptedFiles = switch (draft.serviceType) {
+      PrintServiceType.designPolish => 'BLEND, OBJ, STL, or 3MF',
+      PrintServiceType.threeDPrinting => 'STL, OBJ, or 3MF',
+      PrintServiceType.tshirtPrinting => 'PNG or PDF',
+    };
 
     return Scaffold(
       body: MobileSafeBody(

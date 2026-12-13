@@ -165,12 +165,16 @@ class AppStatusBadge extends StatelessWidget {
             Icon(icon, size: 13, color: fg),
             const SizedBox(width: 4),
           ],
-          Text(
-            label,
-            style: AppTypography.labelSm.copyWith(
-              color: fg,
-              fontSize: 11,
-              fontFeatures: AppTypography.tabular,
+          Flexible(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: AppTypography.labelSm.copyWith(
+                color: fg,
+                fontSize: 11,
+                fontFeatures: AppTypography.tabular,
+              ),
             ),
           ),
         ],

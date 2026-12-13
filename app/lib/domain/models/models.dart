@@ -6,14 +6,36 @@ import '../services/stl_mesh_parser.dart';
 
 enum PrintServiceType {
   threeDPrinting('3d_printing', '3D Printing'),
-  tshirtPrinting('tshirt_printing', 'T-shirt Printing');
+  tshirtPrinting('tshirt_printing', 'T-shirt Printing'),
+  designPolish('design_polish', '3D Design & Polish');
 
   const PrintServiceType(this.apiValue, this.label);
   final String apiValue;
   final String label;
 
+  /// True for both standard 3D Printing and Blender 3D Design & Polish orders.
+  bool get is3dFamily => this == threeDPrinting || this == designPolish;
+
   static PrintServiceType fromApi(String? value) {
-    return value == '3d_printing' ? threeDPrinting : tshirtPrinting;
+    return switch (value) {
+      '3d_printing' => threeDPrinting,
+      'design_polish' => designPolish,
+      _ => tshirtPrinting,
+    };
+  }
+}
+
+/// Fulfillment mode for **3D Design & Polish** orders.
+enum DesignDeliveryMode {
+  polishAndPrint('polish_and_print', 'Polish + 3D Print'),
+  digitalOnly('digital_only', 'Digital 3D File Only');
+
+  const DesignDeliveryMode(this.apiValue, this.label);
+  final String apiValue;
+  final String label;
+
+  static DesignDeliveryMode fromApi(String? value) {
+    return value == 'digital_only' ? digitalOnly : polishAndPrint;
   }
 }
 
@@ -113,8 +135,12 @@ class SavedDesign {
     this.printSize = '10 × 10 cm',
     this.printMethod = 'DTF Transfer',
     this.previewBytes,
+    this.rawFileName,
+    this.rawFileBytes,
     this.remoteFileUrl,
     this.stlMesh,
+    this.deliveryMode = DesignDeliveryMode.polishAndPrint,
+    this.polishGoals = const [],
   });
 
   factory SavedDesign.fromApiJson(
@@ -122,27 +148,37 @@ class SavedDesign {
     String? resolvedFileUrl,
   }) {
     final service = PrintServiceType.fromApi(json['service_type'] as String?);
-    final is3d = service == PrintServiceType.threeDPrinting;
+    final is3d = service.is3dFamily;
+    final goals = _parseStringList(json['polish_goals_json']);
     return SavedDesign(
       id: (json['id'] as String?) ?? 'des_remote',
       title: (json['title'] as String?) ?? 'Untitled design',
       serviceType: service,
-      fileFormat: (json['file_format'] as String?) ?? (is3d ? 'STL' : 'PNG'),
+      fileFormat: (json['file_format'] as String?) ??
+          (service == PrintServiceType.designPolish
+              ? 'BLEND'
+              : (is3d ? 'STL' : 'PNG')),
       specSummary: (json['spec_summary'] as String?) ?? '',
-      materialOrFabric:
-          (json['material_or_fabric'] as String?) ?? (is3d ? 'PLA+' : '100% Cotton'),
+      materialOrFabric: (json['material_or_fabric'] as String?) ??
+          (is3d ? 'PLA+' : '100% Cotton'),
       dimensionsOrDpi: (json['dimensions_or_dpi'] as String?) ?? '',
       fileSizeLabel: (json['file_size_label'] as String?) ?? '3.8 MB',
       savedAgoLabel: 'Synced from D1',
-      colorOption:
-          (json['color_option'] as String?) ?? (is3d ? 'Ice Blue PLA' : 'Jet Black'),
+      colorOption: (json['color_option'] as String?) ??
+          (is3d ? 'Ice Blue PLA' : 'Jet Black'),
       placement: json['placement'] as String?,
       notes: (json['notes'] as String?) ?? '',
       verifiedLabel: (json['verified_label'] as String?) ??
-          (is3d ? 'Manifold mesh' : 'High-res artwork'),
+          (service == PrintServiceType.designPolish
+              ? 'Blender source'
+              : (is3d ? 'Manifold mesh' : 'High-res artwork')),
       verifiedSubtitle: (json['verified_subtitle'] as String?) ??
-          (is3d ? 'Ready for slicing' : '300 DPI · Ready for print'),
+          (service == PrintServiceType.designPolish
+              ? 'Studio prep & refinement queued'
+              : (is3d ? 'Ready for slicing' : '300 DPI · Ready for print')),
       remoteFileUrl: resolvedFileUrl,
+      deliveryMode: DesignDeliveryMode.fromApi(json['delivery_mode'] as String?),
+      polishGoals: goals,
     );
   }
 
@@ -166,10 +202,15 @@ class SavedDesign {
   final String printSize;
   final String printMethod;
   final Uint8List? previewBytes;
+  final String? rawFileName;
+  final Uint8List? rawFileBytes;
   final String? remoteFileUrl;
   final ParsedStlMesh? stlMesh;
+  final DesignDeliveryMode deliveryMode;
+  final List<String> polishGoals;
 
-  bool get is3d => serviceType == PrintServiceType.threeDPrinting;
+  bool get is3d => serviceType.is3dFamily;
+  bool get isBlenderSource => fileFormat.toUpperCase() == 'BLEND';
 
   SavedDesign copyWith({
     String? title,
@@ -177,8 +218,12 @@ class SavedDesign {
     String? placement,
     String? notes,
     Uint8List? previewBytes,
+    String? rawFileName,
+    Uint8List? rawFileBytes,
     String? remoteFileUrl,
     ParsedStlMesh? stlMesh,
+    DesignDeliveryMode? deliveryMode,
+    List<String>? polishGoals,
   }) {
     return SavedDesign(
       id: id,
@@ -201,8 +246,12 @@ class SavedDesign {
       printSize: printSize,
       printMethod: printMethod,
       previewBytes: previewBytes ?? this.previewBytes,
+      rawFileName: rawFileName ?? this.rawFileName,
+      rawFileBytes: rawFileBytes ?? this.rawFileBytes,
       remoteFileUrl: remoteFileUrl ?? this.remoteFileUrl,
       stlMesh: stlMesh ?? this.stlMesh,
+      deliveryMode: deliveryMode ?? this.deliveryMode,
+      polishGoals: polishGoals ?? this.polishGoals,
     );
   }
 }
@@ -261,6 +310,9 @@ class OrderMessage {
     this.proofCardTitle,
     this.proofCardSubtitle,
     this.proofApproved = false,
+    this.cardKind,
+    this.attachmentFileName,
+    this.revisionNumber,
   });
 
   factory OrderMessage.fromApiJson(Map<String, dynamic> json) {
@@ -274,6 +326,9 @@ class OrderMessage {
       proofCardTitle: json['proof_card_title'] as String?,
       proofCardSubtitle: json['proof_card_subtitle'] as String?,
       proofApproved: (json['proof_approved'] as num?)?.toInt() == 1,
+      cardKind: json['card_kind'] as String?,
+      attachmentFileName: json['attachment_file_name'] as String?,
+      revisionNumber: (json['revision_number'] as num?)?.toInt(),
     );
   }
 
@@ -287,6 +342,12 @@ class OrderMessage {
   final String? proofCardSubtitle;
   final bool proofApproved;
 
+  /// Optional rich card type in chat:
+  /// `'proof'` | `'blend_source'` | `'3d_revision'` | `'agreement'` | `'final_delivery'`
+  final String? cardKind;
+  final String? attachmentFileName;
+  final int? revisionNumber;
+
   OrderMessage copyWith({bool? proofApproved}) {
     return OrderMessage(
       id: id,
@@ -298,6 +359,9 @@ class OrderMessage {
       proofCardTitle: proofCardTitle,
       proofCardSubtitle: proofCardSubtitle,
       proofApproved: proofApproved ?? this.proofApproved,
+      cardKind: cardKind,
+      attachmentFileName: attachmentFileName,
+      revisionNumber: revisionNumber,
     );
   }
 }
@@ -333,11 +397,27 @@ class PrintOrder {
     this.lastActivityLabel = '10:46 AM',
     this.threadTag = 'Proof v2',
     this.isCurrentCustomer = true,
+    this.deliveryMode = DesignDeliveryMode.polishAndPrint,
+    this.polishGoals = const [],
+    this.customerFileName,
+    this.customerFileUrl,
+    this.customerFileBytes,
+    this.revisedFileName,
+    this.revisedFileUrl,
+    this.revisedFileBytes,
+    this.revisedStlMesh,
+    this.revisionNumber = 0,
+    this.agreementSigned = false,
+    this.finalModelDelivered = false,
+    this.finalDeliveryFileName,
+    this.finalDeliveryUrl,
+    this.finalDeliveryBytes,
   });
 
   factory PrintOrder.fromApiJson(
     Map<String, dynamic> json, {
     String currentUserId = 'usr_michael',
+    String? Function(String? key)? resolveFileUrl,
   }) {
     final customerName = (json['customer_name'] as String?) ?? 'Michael A.';
     final parts = customerName.trim().split(RegExp(r'\s+'));
@@ -393,6 +473,18 @@ class PrintOrder {
       lastActivityLabel: 'Live D1',
       threadTag: (json['status_label'] as String?) ?? 'Order',
       isCurrentCustomer: userId == currentUserId,
+      deliveryMode: DesignDeliveryMode.fromApi(json['delivery_mode'] as String?),
+      polishGoals: _parseStringList(json['polish_goals_json']),
+      customerFileName: json['customer_file_name'] as String?,
+      customerFileUrl: resolveFileUrl?.call(json['customer_file_key'] as String?),
+      revisedFileName: json['revised_file_name'] as String?,
+      revisedFileUrl: resolveFileUrl?.call(json['revised_file_key'] as String?),
+      revisionNumber: (json['revision_number'] as num?)?.toInt() ?? 0,
+      agreementSigned: (json['agreement_signed'] as num?)?.toInt() == 1,
+      finalModelDelivered: (json['final_model_delivered'] as num?)?.toInt() == 1,
+      finalDeliveryFileName: json['final_delivery_file_name'] as String?,
+      finalDeliveryUrl:
+          resolveFileUrl?.call(json['final_delivery_file_key'] as String?),
     );
   }
 
@@ -424,6 +516,30 @@ class PrintOrder {
   final String threadTag;
   final bool isCurrentCustomer;
 
+  // Blender 3D Design & Polish workflow state
+  final DesignDeliveryMode deliveryMode;
+  final List<String> polishGoals;
+  final String? customerFileName;
+  final String? customerFileUrl;
+  final Uint8List? customerFileBytes;
+  final String? revisedFileName;
+  final String? revisedFileUrl;
+  final Uint8List? revisedFileBytes;
+  final ParsedStlMesh? revisedStlMesh;
+  final int revisionNumber;
+  final bool agreementSigned;
+  final bool finalModelDelivered;
+  final String? finalDeliveryFileName;
+  final String? finalDeliveryUrl;
+  final Uint8List? finalDeliveryBytes;
+
+  bool get isDesignPolish => serviceType == PrintServiceType.designPolish;
+  bool get hasBlenderWorkflow =>
+      isDesignPolish ||
+      customerFileName != null ||
+      revisedFileName != null ||
+      finalModelDelivered;
+
   PrintOrder copyWith({
     OrderStatus? status,
     String? etaOrNote,
@@ -432,11 +548,28 @@ class PrintOrder {
     String? printSubstage,
     int? printProgressPct,
     String? layerProgressLabel,
+    String? proofVersion,
     String? proofNote,
     List<bool>? preflightChecks,
     List<bool>? qcChecks,
     int? unreadCount,
     String? lastActivityLabel,
+    String? threadTag,
+    DesignDeliveryMode? deliveryMode,
+    List<String>? polishGoals,
+    String? customerFileName,
+    String? customerFileUrl,
+    Uint8List? customerFileBytes,
+    String? revisedFileName,
+    String? revisedFileUrl,
+    Uint8List? revisedFileBytes,
+    ParsedStlMesh? revisedStlMesh,
+    int? revisionNumber,
+    bool? agreementSigned,
+    bool? finalModelDelivered,
+    String? finalDeliveryFileName,
+    String? finalDeliveryUrl,
+    Uint8List? finalDeliveryBytes,
   }) {
     return PrintOrder(
       id: id,
@@ -458,14 +591,30 @@ class PrintOrder {
       printSubstage: printSubstage ?? this.printSubstage,
       printProgressPct: printProgressPct ?? this.printProgressPct,
       layerProgressLabel: layerProgressLabel ?? this.layerProgressLabel,
-      proofVersion: proofVersion,
+      proofVersion: proofVersion ?? this.proofVersion,
       proofNote: proofNote ?? this.proofNote,
       preflightChecks: preflightChecks ?? this.preflightChecks,
       qcChecks: qcChecks ?? this.qcChecks,
       unreadCount: unreadCount ?? this.unreadCount,
       lastActivityLabel: lastActivityLabel ?? this.lastActivityLabel,
-      threadTag: threadTag,
+      threadTag: threadTag ?? this.threadTag,
       isCurrentCustomer: isCurrentCustomer,
+      deliveryMode: deliveryMode ?? this.deliveryMode,
+      polishGoals: polishGoals ?? this.polishGoals,
+      customerFileName: customerFileName ?? this.customerFileName,
+      customerFileUrl: customerFileUrl ?? this.customerFileUrl,
+      customerFileBytes: customerFileBytes ?? this.customerFileBytes,
+      revisedFileName: revisedFileName ?? this.revisedFileName,
+      revisedFileUrl: revisedFileUrl ?? this.revisedFileUrl,
+      revisedFileBytes: revisedFileBytes ?? this.revisedFileBytes,
+      revisedStlMesh: revisedStlMesh ?? this.revisedStlMesh,
+      revisionNumber: revisionNumber ?? this.revisionNumber,
+      agreementSigned: agreementSigned ?? this.agreementSigned,
+      finalModelDelivered: finalModelDelivered ?? this.finalModelDelivered,
+      finalDeliveryFileName:
+          finalDeliveryFileName ?? this.finalDeliveryFileName,
+      finalDeliveryUrl: finalDeliveryUrl ?? this.finalDeliveryUrl,
+      finalDeliveryBytes: finalDeliveryBytes ?? this.finalDeliveryBytes,
     );
   }
 }
@@ -479,6 +628,8 @@ class QuoteDraft {
     this.placement = 'Chest',
     this.quantity = 1,
     this.notes = '',
+    this.deliveryMode = DesignDeliveryMode.polishAndPrint,
+    this.polishGoals = const ['Make print-ready', 'Add details / flourish'],
   });
 
   final PrintServiceType serviceType;
@@ -487,6 +638,8 @@ class QuoteDraft {
   final String placement;
   final int quantity;
   final String notes;
+  final DesignDeliveryMode deliveryMode;
+  final List<String> polishGoals;
 
   QuoteDraft copyWith({
     PrintServiceType? serviceType,
@@ -495,6 +648,8 @@ class QuoteDraft {
     String? placement,
     int? quantity,
     String? notes,
+    DesignDeliveryMode? deliveryMode,
+    List<String>? polishGoals,
   }) {
     return QuoteDraft(
       serviceType: serviceType ?? this.serviceType,
@@ -503,6 +658,23 @@ class QuoteDraft {
       placement: placement ?? this.placement,
       quantity: quantity ?? this.quantity,
       notes: notes ?? this.notes,
+      deliveryMode: deliveryMode ?? this.deliveryMode,
+      polishGoals: polishGoals ?? this.polishGoals,
     );
   }
+}
+
+List<String> _parseStringList(dynamic raw) {
+  if (raw is List) {
+    return raw.map((e) => e.toString()).toList(growable: false);
+  }
+  if (raw is String && raw.isNotEmpty) {
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is List) {
+        return decoded.map((e) => e.toString()).toList(growable: false);
+      }
+    } catch (_) {}
+  }
+  return const [];
 }

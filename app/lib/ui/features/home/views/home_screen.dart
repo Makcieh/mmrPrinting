@@ -199,6 +199,73 @@ class HomeScreen extends StatelessWidget {
               ],
             ),
           ),
+          const SizedBox(height: AppSpacing.md),
+
+          // 3D Design & Polish (.blend studio refinement) card
+          AppEntrance(
+            index: 2,
+            child: AppCard(
+              onTap: () {
+                store.selectQuoteService(PrintServiceType.designPolish);
+                context.go('/print');
+              },
+              child: Row(
+                children: [
+                  Container(
+                    width: 52,
+                    height: 52,
+                    decoration: BoxDecoration(
+                      gradient: const LinearGradient(
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                        colors: [AppColors.vfxAbyss, AppColors.vfxCobalt],
+                      ),
+                      borderRadius: AppRadius.brSm,
+                      border: Border.all(
+                        color: AppColors.vfxIce.withValues(alpha: 0.35),
+                      ),
+                    ),
+                    child: const Icon(
+                      Icons.auto_fix_high_outlined,
+                      color: AppColors.vfxIce,
+                      size: 24,
+                    ),
+                  ),
+                  const SizedBox(width: AppSpacing.md),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Wrap(
+                          spacing: AppSpacing.sm,
+                          runSpacing: AppSpacing.xs,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            Text('3D Design & Polish', style: AppTypography.h3),
+                            const AppStatusBadge(
+                              label: 'Send .blend',
+                              tone: AppBadgeTone.accent,
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          'Send your .blend or rough 3D model — we polish it in Blender, send a live 3D proof, and deliver or print it.',
+                          style: AppTypography.bodySm,
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: AppSpacing.sm),
+                  const Icon(
+                    Icons.arrow_forward,
+                    size: 18,
+                    color: AppColors.accent,
+                  ),
+                ],
+              ),
+            ),
+          ),
           const SizedBox(height: AppSpacing.xl),
 
           // Ready-made designs header
@@ -316,7 +383,7 @@ class HomeScreen extends StatelessWidget {
                 Expanded(
                   child: AppCard(
                     padding: const EdgeInsets.all(AppSpacing.sm + 2),
-                    onTap: () => context.push('/shop'),
+                    onTap: () => context.push('/shop/${featuredShop[i].id}'),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [

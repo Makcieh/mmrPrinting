@@ -17,8 +17,9 @@ import '../../../core/widgets/app_studio_visuals.dart';
 import '../../../core/widgets/app_vfx_headers.dart';
 
 /// Screen 09: Add a File (`Add a File — MMR Printing`)
-/// Supports real file picking on Web (STL/3MF/PNG/JPG/PDF), live uploaded image
-/// preview on the apparel mockup, and streaming binary uploads to Cloudflare R2.
+/// Supports real file picking on Web (BLEND/STL/OBJ/3MF/PNG/JPG/PDF), live 3D
+/// mesh parsing for STL & OBJ, Blender studio refinement setup, live apparel
+/// artwork preview, and streaming binary uploads to Cloudflare storage.
 class AddFileScreen extends StatefulWidget {
   const AddFileScreen({super.key});
 
@@ -30,9 +31,17 @@ class _AddFileScreenState extends State<AddFileScreen> {
   final _nameController = TextEditingController(text: 'Custom phone stand');
   final _notesController = TextEditingController();
   PrintServiceType _mode = PrintServiceType.threeDPrinting;
+  bool _initializedMode = false;
+
   String _selectedFilament = 'Ice Blue PLA';
   String _selectedShirtColor = 'Black tee';
   String _selectedPlacement = 'Chest';
+  DesignDeliveryMode _deliveryMode = DesignDeliveryMode.polishAndPrint;
+  final Set<String> _polishGoals = {
+    'Make print-ready',
+    'Add details / flourish',
+  };
+
   String _pickedFileName = 'Custom_phone_stand.stl';
   String _pickedFileSize = '3.8 MB';
   String _pickedFileFormat = 'STL';
@@ -52,6 +61,37 @@ class _AddFileScreenState extends State<AddFileScreen> {
 
   static const _shirtColors = ['Black tee', 'Off-White', 'Charcoal', 'Navy'];
   static const _placements = ['Chest', 'Full', 'Back'];
+  static const _allPolishGoals = [
+    'Make print-ready',
+    'Add details / flourish',
+    'Thicken walls / resize',
+    'Split into parts',
+    'Custom sculpt / CAD',
+  ];
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!_initializedMode) {
+      final draft = MmrScope.of(context).quoteDraft;
+      _mode = draft.serviceType;
+      _deliveryMode = draft.deliveryMode;
+      if (_mode == PrintServiceType.designPolish) {
+        _nameController.text = 'Custom Blender model';
+        _pickedFileName = 'Custom_model_draft.blend';
+        _pickedFileSize = '6.4 MB';
+        _pickedFileFormat = 'BLEND';
+        _pickedMimeType = 'application/octet-stream';
+      } else if (_mode == PrintServiceType.tshirtPrinting) {
+        _nameController.text = 'Campus crest artwork';
+        _pickedFileName = 'Campus_crest_artwork.png';
+        _pickedFileSize = '2.6 MB';
+        _pickedFileFormat = 'PNG';
+        _pickedMimeType = 'image/png';
+      }
+      _initializedMode = true;
+    }
+  }
 
   @override
   void dispose() {
@@ -60,26 +100,73 @@ class _AddFileScreenState extends State<AddFileScreen> {
     super.dispose();
   }
 
+  void _switchMode(PrintServiceType next) {
+    setState(() {
+      _mode = next;
+      if (_pickedBytes == null) {
+        switch (next) {
+          case PrintServiceType.designPolish:
+            _pickedFileName = 'Custom_model_draft.blend';
+            _pickedFileFormat = 'BLEND';
+            _pickedFileSize = '6.4 MB';
+            _pickedMimeType = 'application/octet-stream';
+            if (_nameController.text == 'Custom phone stand' ||
+                _nameController.text == 'Campus crest artwork') {
+              _nameController.text = 'Custom Blender model';
+            }
+          case PrintServiceType.threeDPrinting:
+            _pickedFileName = 'Custom_phone_stand.stl';
+            _pickedFileFormat = 'STL';
+            _pickedFileSize = '3.8 MB';
+            _pickedMimeType = 'model/stl';
+            if (_nameController.text == 'Custom Blender model' ||
+                _nameController.text == 'Campus crest artwork') {
+              _nameController.text = 'Custom phone stand';
+            }
+          case PrintServiceType.tshirtPrinting:
+            _pickedFileName = 'Campus_crest_artwork.png';
+            _pickedFileFormat = 'PNG';
+            _pickedFileSize = '2.6 MB';
+            _pickedMimeType = 'image/png';
+            if (_nameController.text == 'Custom phone stand' ||
+                _nameController.text == 'Custom Blender model') {
+              _nameController.text = 'Campus crest artwork';
+            }
+        }
+      }
+    });
+  }
+
   Future<void> _pickFile() async {
     final picked = await DesignFilePicker.pickDesignFile();
     if (!mounted) return;
     if (picked == null) {
       // Non-web/test fallback keeps demo attachment smooth
       setState(() {
-        _pickedFileName = _mode == PrintServiceType.threeDPrinting
-            ? 'Custom_phone_stand.stl'
-            : 'Tagum_club_crest_300dpi.png';
+        _pickedFileName = switch (_mode) {
+          PrintServiceType.designPolish => 'Custom_model_draft.blend',
+          PrintServiceType.threeDPrinting => 'Custom_phone_stand.stl',
+          PrintServiceType.tshirtPrinting => 'Tagum_club_crest_300dpi.png',
+        };
       });
       showAppToast(context, 'Attached $_pickedFileName');
       return;
     }
 
-    final is3dFile = picked.is3dModel;
-    final parsedMesh =
-        picked.extension == 'STL' ? StlMeshParser.parse(picked.bytes) : null;
+    final parsedMesh = picked.isPreviewable3dMesh
+        ? StlMeshParser.parseModel(picked.bytes, picked.extension)
+        : null;
     final baseTitle = picked.name.contains('.')
         ? picked.name.substring(0, picked.name.lastIndexOf('.'))
         : picked.name;
+
+    final detectedMode = picked.isBlenderFile
+        ? PrintServiceType.designPolish
+        : (picked.is3dModel
+            ? (_mode == PrintServiceType.designPolish
+                ? PrintServiceType.designPolish
+                : PrintServiceType.threeDPrinting)
+            : PrintServiceType.tshirtPrinting);
 
     setState(() {
       _pickedFileName = picked.name;
@@ -88,14 +175,14 @@ class _AddFileScreenState extends State<AddFileScreen> {
       _pickedMimeType = picked.mimeType;
       _pickedBytes = picked.bytes;
       _parsedStl = parsedMesh;
-      _mode = is3dFile
-          ? PrintServiceType.threeDPrinting
-          : PrintServiceType.tshirtPrinting;
+      _mode = detectedMode;
       _nameController.text = baseTitle.replaceAll('_', ' ');
     });
-    final meshNote = parsedMesh != null
-        ? ' · ${parsedMesh.formattedDimensions} (${parsedMesh.triangleSummary})'
-        : '';
+    final meshNote = picked.isBlenderFile
+        ? ' · Blender project queued for studio refinement'
+        : (parsedMesh != null
+            ? ' · ${parsedMesh.formattedDimensions} (${parsedMesh.triangleSummary})'
+            : '');
     showAppToast(
       context,
       'Loaded ${picked.name} (${picked.formattedSize}$meshNote)',
@@ -113,9 +200,8 @@ class _AddFileScreenState extends State<AddFileScreen> {
       await store.addDesign(
         title: _nameController.text,
         serviceType: _mode,
-        colorOption: _mode == PrintServiceType.threeDPrinting
-            ? _selectedFilament
-            : _selectedShirtColor,
+        colorOption:
+            _mode.is3dFamily ? _selectedFilament : _selectedShirtColor,
         placement: _mode == PrintServiceType.tshirtPrinting
             ? _selectedPlacement
             : null,
@@ -126,10 +212,12 @@ class _AddFileScreenState extends State<AddFileScreen> {
         fileBytes: _pickedBytes,
         mimeType: _pickedMimeType,
         parsedStl: _parsedStl,
+        deliveryMode: _deliveryMode,
+        polishGoals: _polishGoals.toList(growable: false),
       );
       if (!mounted) return;
       final storageNote = store.isBackendConnected
-          ? 'Saved to D1 & uploaded to Cloudflare R2!'
+          ? 'Saved to D1 & uploaded to Cloudflare storage!'
           : 'Saved "${_nameController.text.trim()}" to Your designs.';
       showAppToast(context, storageNote);
       context.push('/print/quote');
@@ -140,7 +228,9 @@ class _AddFileScreenState extends State<AddFileScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final is3d = _mode == PrintServiceType.threeDPrinting;
+    final isPolish = _mode == PrintServiceType.designPolish;
+    final is3d = _mode.is3dFamily;
+    final isBlendFile = _pickedFileFormat.toUpperCase() == 'BLEND';
     final hasImageBytes = _pickedBytes != null &&
         (_pickedFileFormat == 'PNG' ||
             _pickedFileFormat == 'JPG' ||
@@ -161,8 +251,10 @@ class _AddFileScreenState extends State<AddFileScreen> {
               color: AppColors.accentSubtle,
               borderRadius: AppRadius.brSm,
             ),
-            child: const Icon(
-              Icons.upload_file_outlined,
+            child: Icon(
+              isPolish
+                  ? Icons.auto_fix_high_outlined
+                  : Icons.upload_file_outlined,
               color: AppColors.accent,
             ),
           ),
@@ -170,7 +262,8 @@ class _AddFileScreenState extends State<AddFileScreen> {
           Text('Tap to choose a file', style: AppTypography.h3),
           const SizedBox(height: 2),
           Text(
-            'STL, 3MF, PNG, JPG, or PDF · Up to 50 MB',
+            'BLEND, STL, OBJ, 3MF, PNG, JPG, or PDF · Up to 50 MB',
+            textAlign: TextAlign.center,
             style: AppTypography.bodySm,
           ),
           const SizedBox(height: AppSpacing.sm),
@@ -185,34 +278,32 @@ class _AddFileScreenState extends State<AddFileScreen> {
     final previewPane = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        Wrap(
+          spacing: AppSpacing.sm,
+          runSpacing: AppSpacing.sm,
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
           children: [
             Text('Design preview', style: AppTypography.h2),
-            Row(
+            Wrap(
+              spacing: AppSpacing.xs + 2,
+              runSpacing: AppSpacing.xs,
               children: [
                 AppFilterChip(
                   label: '3D',
-                  selected: is3d,
-                  onTap: () => setState(() {
-                    _mode = PrintServiceType.threeDPrinting;
-                    if (_pickedBytes == null) {
-                      _pickedFileName = 'Custom_phone_stand.stl';
-                      _pickedFileFormat = 'STL';
-                    }
-                  }),
+                  selected: _mode == PrintServiceType.threeDPrinting,
+                  onTap: () => _switchMode(PrintServiceType.threeDPrinting),
                 ),
-                const SizedBox(width: AppSpacing.sm),
+                AppFilterChip(
+                  label: '3D Polish',
+                  icon: Icons.auto_fix_high_outlined,
+                  selected: isPolish,
+                  onTap: () => _switchMode(PrintServiceType.designPolish),
+                ),
                 AppFilterChip(
                   label: 'T-shirt',
-                  selected: !is3d,
-                  onTap: () => setState(() {
-                    _mode = PrintServiceType.tshirtPrinting;
-                    if (_pickedBytes == null) {
-                      _pickedFileName = 'Campus_crest_artwork.png';
-                      _pickedFileFormat = 'PNG';
-                    }
-                  }),
+                  selected: _mode == PrintServiceType.tshirtPrinting,
+                  onTap: () => _switchMode(PrintServiceType.tshirtPrinting),
                 ),
               ],
             ),
@@ -222,143 +313,319 @@ class _AddFileScreenState extends State<AddFileScreen> {
         AnimatedSwitcher(
           duration: AppMotion.normal,
           switchInCurve: AppMotion.emphasized,
-          child: is3d
+          child: isPolish
               ? AppCard(
-                  key: const ValueKey('preview_3d'),
+                  key: const ValueKey('preview_polish'),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Expanded(
-                            child: Text(
-                              '$_pickedFileName · Drag to rotate',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: AppTypography.bodySm,
-                            ),
+                      if (isBlendFile && _parsedStl == null)
+                        MmrVfxBackdrop(
+                          padding: const EdgeInsets.all(AppSpacing.lg),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  Container(
+                                    width: 44,
+                                    height: 44,
+                                    decoration: BoxDecoration(
+                                      color: AppColors.vfxIce
+                                          .withValues(alpha: 0.16),
+                                      borderRadius: AppRadius.brSm,
+                                      border: Border.all(
+                                        color: AppColors.vfxIce
+                                            .withValues(alpha: 0.35),
+                                      ),
+                                    ),
+                                    child: const Icon(
+                                      Icons.auto_fix_high_outlined,
+                                      color: AppColors.vfxIce,
+                                      size: 22,
+                                    ),
+                                  ),
+                                  const SizedBox(width: AppSpacing.md),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          'Blender Source Ready',
+                                          style: AppTypography.h3.copyWith(
+                                            color: AppColors.surface,
+                                          ),
+                                        ),
+                                        Text(
+                                          '$_pickedFileName · $_pickedFileSize',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: AppTypography.bodySm.copyWith(
+                                            color: AppColors.vfxIce,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: AppSpacing.md),
+                              Text(
+                                'Apokon Studio will download your .blend file, polish & fix geometry in Blender, then send a live rotatable 3D proof in Order Chat before final delivery.',
+                                style: AppTypography.bodySm.copyWith(
+                                  color:
+                                      AppColors.surface.withValues(alpha: 0.86),
+                                ),
+                              ),
+                              const SizedBox(height: AppSpacing.md),
+                              Wrap(
+                                spacing: AppSpacing.xs + 2,
+                                runSpacing: AppSpacing.xs,
+                                children: const [
+                                  _VfxStepPill('1. Send .blend'),
+                                  _VfxStepPill('2. Studio Blender edit'),
+                                  _VfxStepPill('3. 3D proof & agree'),
+                                  _VfxStepPill('4. Final 3D model'),
+                                ],
+                              ),
+                            ],
                           ),
-                          TextButton(
-                            onPressed: () =>
-                                context.push('/designs/des_wave/preview-3d'),
-                            style: TextButton.styleFrom(
-                              padding: EdgeInsets.zero,
-                              minimumSize: Size.zero,
-                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                            ),
-                            child: const Text('Full view'),
+                        )
+                      else
+                        GestureDetector(
+                          onPanUpdate: (details) {
+                            setState(() {
+                              _previewYaw =
+                                  (_previewYaw + details.delta.dx * 0.9) % 360;
+                              _previewPitch =
+                                  (_previewPitch + details.delta.dy * 0.5)
+                                      .clamp(-40, 82);
+                            });
+                          },
+                          child: Interactive3dModelCanvas(
+                            filamentName: _selectedFilament,
+                            modelHint: _nameController.text,
+                            yawDegrees: _previewYaw,
+                            pitchDegrees: _previewPitch,
+                            height: previewCanvasHeight,
+                            badgeText: _parsedStl != null
+                                ? '$_pickedFileFormat · ${_parsedStl!.triangleSummary}'
+                                : '3D Polish source',
+                            stlMesh: _parsedStl,
                           ),
-                        ],
-                      ),
-                      const SizedBox(height: AppSpacing.sm),
-                      GestureDetector(
-                        onPanUpdate: (details) {
-                          setState(() {
-                            _previewYaw =
-                                (_previewYaw + details.delta.dx * 0.9) % 360;
-                            _previewPitch =
-                                (_previewPitch + details.delta.dy * 0.5)
-                                    .clamp(-40, 82);
-                          });
-                        },
-                        child: Interactive3dModelCanvas(
-                          filamentName: _selectedFilament,
-                          modelHint: _nameController.text,
-                          yawDegrees: _previewYaw,
-                          pitchDegrees: _previewPitch,
-                          height: previewCanvasHeight,
-                          badgeText: _parsedStl != null
-                              ? 'STL · ${_parsedStl!.triangleSummary}'
-                              : 'Mesh verified',
-                          stlMesh: _parsedStl,
                         ),
-                      ),
-                      const SizedBox(height: AppSpacing.md),
-                      Text(
-                        '${_parsedStl?.formattedDimensions ?? '96 × 72 × 84 mm'} · $_pickedFileSize',
-                        style: AppTypography.bodySm.copyWith(
-                          fontFeatures: AppTypography.tabular,
-                        ),
-                      ),
-                      const SizedBox(height: AppSpacing.sm),
-                      Text('Available filament', style: AppTypography.labelMd),
-                      const SizedBox(height: AppSpacing.sm),
-                      Wrap(
-                        spacing: AppSpacing.sm,
-                        runSpacing: AppSpacing.sm,
-                        children: [
-                          for (final f in _filaments)
-                            AppFilterChip(
-                              label: f,
-                              selected: _selectedFilament == f,
-                              onTap: () =>
-                                  setState(() => _selectedFilament = f),
-                            ),
-                        ],
-                      ),
-                    ],
-                  ),
-                )
-              : AppCard(
-                  key: const ValueKey('preview_tee'),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      ApparelMockupCanvas(
-                        shirtColorName: _selectedShirtColor,
-                        placement: _selectedPlacement,
-                        side:
-                            _selectedPlacement == 'Back' ? 'Back' : 'Front',
-                        height: previewCanvasHeight,
-                        badgeText: hasImageBytes
-                            ? 'Live artwork preview'
-                            : 'Safe print zone',
-                        artworkBytes: hasImageBytes ? _pickedBytes : null,
-                      ),
-                      const SizedBox(height: AppSpacing.md),
-                      Text('Shirt color', style: AppTypography.labelMd),
-                      const SizedBox(height: AppSpacing.sm),
-                      Wrap(
-                        spacing: AppSpacing.sm,
-                        runSpacing: AppSpacing.sm,
-                        children: [
-                          for (final color in _shirtColors)
-                            AppFilterChip(
-                              label: color,
-                              selected: _selectedShirtColor == color,
-                              onTap: () =>
-                                  setState(() => _selectedShirtColor = color),
-                            ),
-                        ],
-                      ),
-                      const SizedBox(height: AppSpacing.md),
-                      Text('Placement', style: AppTypography.labelMd),
+                      const SizedBox(height: AppSpacing.lg),
+                      Text('Delivery option', style: AppTypography.labelMd),
                       const SizedBox(height: AppSpacing.sm),
                       Row(
                         children: [
-                          for (final p in _placements) ...[
+                          for (final dm in DesignDeliveryMode.values) ...[
                             Expanded(
                               child: AppFilterChip(
-                                label: p,
-                                selected: _selectedPlacement == p,
+                                label: dm.label,
+                                selected: _deliveryMode == dm,
                                 onTap: () =>
-                                    setState(() => _selectedPlacement = p),
+                                    setState(() => _deliveryMode = dm),
                               ),
                             ),
-                            if (p != _placements.last)
+                            if (dm != DesignDeliveryMode.values.last)
                               const SizedBox(width: AppSpacing.sm),
                           ],
                         ],
                       ),
-                      const SizedBox(height: AppSpacing.sm),
+                      const SizedBox(height: AppSpacing.lg),
                       Text(
-                        'Final alignment is confirmed in your MMR Printing proof.',
-                        style: AppTypography.bodySm,
+                        'What should we polish or flourish?',
+                        style: AppTypography.labelMd,
                       ),
+                      const SizedBox(height: AppSpacing.sm),
+                      Wrap(
+                        spacing: AppSpacing.sm,
+                        runSpacing: AppSpacing.sm,
+                        children: [
+                          for (final goal in _allPolishGoals)
+                            AppFilterChip(
+                              label: goal,
+                              selected: _polishGoals.contains(goal),
+                              onTap: () => setState(() {
+                                if (_polishGoals.contains(goal)) {
+                                  if (_polishGoals.length > 1) {
+                                    _polishGoals.remove(goal);
+                                  }
+                                } else {
+                                  _polishGoals.add(goal);
+                                }
+                              }),
+                            ),
+                        ],
+                      ),
+                      if (_deliveryMode ==
+                          DesignDeliveryMode.polishAndPrint) ...[
+                        const SizedBox(height: AppSpacing.lg),
+                        Text('Preferred filament', style: AppTypography.labelMd),
+                        const SizedBox(height: AppSpacing.sm),
+                        Wrap(
+                          spacing: AppSpacing.sm,
+                          runSpacing: AppSpacing.sm,
+                          children: [
+                            for (final f in _filaments)
+                              AppFilterChip(
+                                label: f,
+                                selected: _selectedFilament == f,
+                                onTap: () =>
+                                    setState(() => _selectedFilament = f),
+                              ),
+                          ],
+                        ),
+                      ],
                     ],
                   ),
-                ),
+                )
+              : is3d
+                  ? AppCard(
+                      key: const ValueKey('preview_3d'),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  '$_pickedFileName · Drag to rotate',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: AppTypography.bodySm,
+                                ),
+                              ),
+                              TextButton(
+                                onPressed: () => context
+                                    .push('/designs/des_wave/preview-3d'),
+                                style: TextButton.styleFrom(
+                                  padding: EdgeInsets.zero,
+                                  minimumSize: Size.zero,
+                                  tapTargetSize:
+                                      MaterialTapTargetSize.shrinkWrap,
+                                ),
+                                child: const Text('Full view'),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: AppSpacing.sm),
+                          GestureDetector(
+                            onPanUpdate: (details) {
+                              setState(() {
+                                _previewYaw =
+                                    (_previewYaw + details.delta.dx * 0.9) %
+                                        360;
+                                _previewPitch =
+                                    (_previewPitch + details.delta.dy * 0.5)
+                                        .clamp(-40, 82);
+                              });
+                            },
+                            child: Interactive3dModelCanvas(
+                              filamentName: _selectedFilament,
+                              modelHint: _nameController.text,
+                              yawDegrees: _previewYaw,
+                              pitchDegrees: _previewPitch,
+                              height: previewCanvasHeight,
+                              badgeText: _parsedStl != null
+                                  ? '$_pickedFileFormat · ${_parsedStl!.triangleSummary}'
+                                  : 'Mesh verified',
+                              stlMesh: _parsedStl,
+                            ),
+                          ),
+                          const SizedBox(height: AppSpacing.md),
+                          Text(
+                            '${_parsedStl?.formattedDimensions ?? '96 × 72 × 84 mm'} · $_pickedFileSize',
+                            style: AppTypography.bodySm.copyWith(
+                              fontFeatures: AppTypography.tabular,
+                            ),
+                          ),
+                          const SizedBox(height: AppSpacing.sm),
+                          Text(
+                            'Available filament',
+                            style: AppTypography.labelMd,
+                          ),
+                          const SizedBox(height: AppSpacing.sm),
+                          Wrap(
+                            spacing: AppSpacing.sm,
+                            runSpacing: AppSpacing.sm,
+                            children: [
+                              for (final f in _filaments)
+                                AppFilterChip(
+                                  label: f,
+                                  selected: _selectedFilament == f,
+                                  onTap: () =>
+                                      setState(() => _selectedFilament = f),
+                                ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    )
+                  : AppCard(
+                      key: const ValueKey('preview_tee'),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          ApparelMockupCanvas(
+                            shirtColorName: _selectedShirtColor,
+                            placement: _selectedPlacement,
+                            side: _selectedPlacement == 'Back'
+                                ? 'Back'
+                                : 'Front',
+                            height: previewCanvasHeight,
+                            badgeText: hasImageBytes
+                                ? 'Live artwork preview'
+                                : 'Safe print zone',
+                            artworkBytes: hasImageBytes ? _pickedBytes : null,
+                          ),
+                          const SizedBox(height: AppSpacing.md),
+                          Text('Shirt color', style: AppTypography.labelMd),
+                          const SizedBox(height: AppSpacing.sm),
+                          Wrap(
+                            spacing: AppSpacing.sm,
+                            runSpacing: AppSpacing.sm,
+                            children: [
+                              for (final color in _shirtColors)
+                                AppFilterChip(
+                                  label: color,
+                                  selected: _selectedShirtColor == color,
+                                  onTap: () => setState(
+                                    () => _selectedShirtColor = color,
+                                  ),
+                                ),
+                            ],
+                          ),
+                          const SizedBox(height: AppSpacing.md),
+                          Text('Placement', style: AppTypography.labelMd),
+                          const SizedBox(height: AppSpacing.sm),
+                          Row(
+                            children: [
+                              for (final p in _placements) ...[
+                                Expanded(
+                                  child: AppFilterChip(
+                                    label: p,
+                                    selected: _selectedPlacement == p,
+                                    onTap: () =>
+                                        setState(() => _selectedPlacement = p),
+                                  ),
+                                ),
+                                if (p != _placements.last)
+                                  const SizedBox(width: AppSpacing.sm),
+                              ],
+                            ],
+                          ),
+                          const SizedBox(height: AppSpacing.sm),
+                          Text(
+                            'Final alignment is confirmed in your MMR Printing proof.',
+                            style: AppTypography.bodySm,
+                          ),
+                        ],
+                      ),
+                    ),
         ),
       ],
     );
@@ -381,25 +648,30 @@ class _AddFileScreenState extends State<AddFileScreen> {
                 child: TextField(
                   controller: _nameController,
                   decoration: const InputDecoration(
-                    hintText: 'e.g. Custom phone stand',
+                    hintText: 'e.g. Capstone Rover Chassis',
                   ),
                 ),
               ),
               const SizedBox(height: AppSpacing.lg),
               AppLabeledField(
-                label: 'Notes for print team',
+                label: isPolish
+                    ? 'Blender polish & design notes'
+                    : 'Notes for print team',
                 child: TextField(
                   controller: _notesController,
                   maxLines: 3,
-                  decoration: const InputDecoration(
-                    hintText: 'Preferred color, material, or print size',
+                  decoration: InputDecoration(
+                    hintText: isPolish
+                        ? 'Describe details to add, wall thickness, scale, or reference ideas'
+                        : 'Preferred color, material, or print size',
                   ),
                 ),
               ),
               const SizedBox(height: AppSpacing.xl),
               AppButton(
-                label:
-                    _isUploading ? 'Uploading to R2...' : 'Save & use design',
+                label: _isUploading
+                    ? 'Uploading file...'
+                    : (isPolish ? 'Save & request 3D polish' : 'Save & use design'),
                 trailingIcon: Icons.arrow_forward,
                 onPressed: _isUploading ? null : _saveAndUse,
               ),
@@ -442,7 +714,7 @@ class _AddFileScreenState extends State<AddFileScreen> {
                           ),
                         ),
                         Text(
-                          'STL · 3MF · PNG · JPG',
+                          'BLEND · STL · OBJ · 3MF · PNG · JPG',
                           style: AppTypography.bodySm.copyWith(
                             color: AppColors.vfxIce,
                           ),
@@ -465,7 +737,7 @@ class _AddFileScreenState extends State<AddFileScreen> {
                       Text('Upload a design file', style: AppTypography.h1),
                       const SizedBox(height: AppSpacing.xs),
                       Text(
-                        'Add a 3D model or apparel artwork to your saved designs.',
+                        'Upload a Blender project (.blend) for studio polish, a print-ready 3D model, or apparel artwork.',
                         style: AppTypography.bodyMd,
                       ),
                       const SizedBox(height: AppSpacing.lg),
@@ -487,6 +759,35 @@ class _AddFileScreenState extends State<AddFileScreen> {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _VfxStepPill extends StatelessWidget {
+  const _VfxStepPill(this.label);
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.sm + 2,
+        vertical: AppSpacing.xs,
+      ),
+      decoration: BoxDecoration(
+        color: AppColors.surface.withValues(alpha: 0.12),
+        borderRadius: AppRadius.brFull,
+        border: Border.all(
+          color: AppColors.vfxIce.withValues(alpha: 0.3),
+        ),
+      ),
+      child: Text(
+        label,
+        style: AppTypography.labelSm.copyWith(
+          color: AppColors.surface,
+          fontSize: 11,
+        ),
       ),
     );
   }

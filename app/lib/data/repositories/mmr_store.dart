@@ -89,6 +89,11 @@ class MmrStore extends ChangeNotifier {
     return _designs.where((d) => d.id == id).firstOrNull;
   }
 
+  ShopProduct? getShopProductById(String? id) {
+    if (id == null) return null;
+    return _shopProducts.where((p) => p.id == id).firstOrNull;
+  }
+
   List<OrderMessage> getMessagesForOrder(String orderId) {
     return List.unmodifiable(_messagesByOrder[orderId] ?? const []);
   }
@@ -194,7 +199,13 @@ class MmrStore extends ChangeNotifier {
       if (data['orders'] is List) {
         final remoteOrders = (data['orders'] as List)
             .whereType<Map<String, dynamic>>()
-            .map((row) => PrintOrder.fromApiJson(row, currentUserId: activeUserId))
+            .map(
+              (row) => PrintOrder.fromApiJson(
+                row,
+                currentUserId: activeUserId,
+                resolveFileUrl: _apiClient.resolveFileUrl,
+              ),
+            )
             .toList();
         if (remoteOrders.isNotEmpty) {
           _orders
@@ -383,13 +394,20 @@ class MmrStore extends ChangeNotifier {
   // -------------------------------------------------------------------------
   void selectQuoteService(PrintServiceType serviceType) {
     final matchingDesign =
-        _designs.where((d) => d.serviceType == serviceType).firstOrNull;
+        _designs.where((d) => d.serviceType == serviceType).firstOrNull ??
+            (serviceType.is3dFamily
+                ? _designs.where((d) => d.serviceType.is3dFamily).firstOrNull
+                : null);
     _quoteDraft = _quoteDraft.copyWith(
       serviceType: serviceType,
       selectedDesignId: matchingDesign?.id ?? _quoteDraft.selectedDesignId,
-      filamentOrColor: serviceType == PrintServiceType.threeDPrinting
-          ? 'Ice Blue PLA'
-          : 'Jet Black',
+      filamentOrColor:
+          serviceType.is3dFamily ? 'Ice Blue PLA' : 'Jet Black',
+      deliveryMode:
+          matchingDesign?.deliveryMode ?? _quoteDraft.deliveryMode,
+      polishGoals: matchingDesign != null && matchingDesign.polishGoals.isNotEmpty
+          ? matchingDesign.polishGoals
+          : _quoteDraft.polishGoals,
     );
     notifyListeners();
   }
@@ -401,7 +419,27 @@ class MmrStore extends ChangeNotifier {
       serviceType: design?.serviceType ?? _quoteDraft.serviceType,
       filamentOrColor: design?.colorOption ?? _quoteDraft.filamentOrColor,
       placement: design?.placement ?? _quoteDraft.placement,
+      deliveryMode: design?.deliveryMode ?? _quoteDraft.deliveryMode,
+      polishGoals: design != null && design.polishGoals.isNotEmpty
+          ? design.polishGoals
+          : _quoteDraft.polishGoals,
     );
+    notifyListeners();
+  }
+
+  void updateQuoteDeliveryMode(DesignDeliveryMode mode) {
+    _quoteDraft = _quoteDraft.copyWith(deliveryMode: mode);
+    notifyListeners();
+  }
+
+  void toggleQuotePolishGoal(String goal) {
+    final next = List<String>.from(_quoteDraft.polishGoals);
+    if (next.contains(goal)) {
+      if (next.length > 1) next.remove(goal);
+    } else {
+      next.add(goal);
+    }
+    _quoteDraft = _quoteDraft.copyWith(polishGoals: next);
     notifyListeners();
   }
 
@@ -447,40 +485,69 @@ class MmrStore extends ChangeNotifier {
     Uint8List? fileBytes,
     String? mimeType,
     ParsedStlMesh? parsedStl,
+    DesignDeliveryMode deliveryMode = DesignDeliveryMode.polishAndPrint,
+    List<String> polishGoals = const [],
   }) async {
-    final is3d = serviceType == PrintServiceType.threeDPrinting;
+    final isPolish = serviceType == PrintServiceType.designPolish;
+    final is3d = serviceType.is3dFamily;
     final resolvedFormat = (fileFormat != null && fileFormat.isNotEmpty)
-        ? fileFormat
-        : (is3d ? 'STL' : 'PNG');
-    final resolvedSize = fileSizeLabel ?? (is3d ? '3.8 MB' : '2.4 MB');
+        ? fileFormat.toUpperCase()
+        : (isPolish ? 'BLEND' : (is3d ? 'STL' : 'PNG'));
+    final resolvedFileName = fileName ??
+        '${title.trim().replaceAll(RegExp(r'\s+'), '_')}.${resolvedFormat.toLowerCase()}';
+    final resolvedSize = fileSizeLabel ??
+        (isPolish ? '6.4 MB' : (is3d ? '3.8 MB' : '2.4 MB'));
     final resolvedDims = parsedStl?.formattedDimensions ??
-        (is3d ? '96 × 72 × 84 mm' : '300 DPI · Transparent background');
+        (resolvedFormat == 'BLEND'
+            ? 'Blender scene · Studio prep queued'
+            : (is3d ? '96 × 72 × 84 mm' : '300 DPI · Transparent background'));
     final isImageBytes = fileBytes != null &&
         (resolvedFormat == 'PNG' ||
             resolvedFormat == 'JPG' ||
             resolvedFormat == 'JPEG');
+    final resolvedRawBytes = fileBytes ??
+        (resolvedFormat == 'BLEND'
+            ? StlMeshParser.buildDemoBlendBytes(title.trim())
+            : null);
+    final effectiveGoals = isPolish && polishGoals.isEmpty
+        ? const ['Make print-ready', 'Add details / flourish']
+        : polishGoals;
 
     var design = SavedDesign(
       id: 'des_${DateTime.now().millisecondsSinceEpoch}',
       title: title.trim(),
       serviceType: serviceType,
       fileFormat: resolvedFormat,
-      specSummary: is3d
-          ? '$resolvedFormat · $resolvedDims'
-          : '$resolvedFormat · 300 DPI · ${placement ?? 'Chest'} Print',
-      materialOrFabric: is3d ? 'PLA+' : '100% Cotton',
+      specSummary: isPolish
+          ? '$resolvedFormat · ${deliveryMode.label}'
+          : (is3d
+              ? '$resolvedFormat · $resolvedDims'
+              : '$resolvedFormat · 300 DPI · ${placement ?? 'Chest'} Print'),
+      materialOrFabric: isPolish
+          ? (deliveryMode == DesignDeliveryMode.digitalOnly
+              ? 'Digital 3D (.STL / .BLEND)'
+              : 'Blender Prep + PLA+')
+          : (is3d ? 'PLA+' : '100% Cotton'),
       dimensionsOrDpi: resolvedDims,
       fileSizeLabel: resolvedSize,
       savedAgoLabel: 'Just now',
       colorOption: colorOption,
       placement: placement,
       notes: notes.trim(),
-      verifiedLabel: parsedStl != null
-          ? 'Manifold mesh (${parsedStl.triangleSummary})'
-          : (is3d ? 'Manifold mesh' : 'High-res artwork'),
-      verifiedSubtitle: is3d ? 'Ready for slicing' : '300 DPI · Ready for print',
+      verifiedLabel: resolvedFormat == 'BLEND'
+          ? 'Blender source (.blend)'
+          : (parsedStl != null
+              ? 'Manifold mesh (${parsedStl.triangleSummary})'
+              : (is3d ? 'Manifold mesh' : 'High-res artwork')),
+      verifiedSubtitle: resolvedFormat == 'BLEND'
+          ? 'Apokon Studio will edit & send 3D proof'
+          : (is3d ? 'Ready for slicing' : '300 DPI · Ready for print'),
       previewBytes: isImageBytes ? fileBytes : null,
+      rawFileName: resolvedFileName,
+      rawFileBytes: resolvedRawBytes,
       stlMesh: parsedStl,
+      deliveryMode: deliveryMode,
+      polishGoals: effectiveGoals,
     );
 
     if (_apiClient.isConfigured) {
@@ -491,21 +558,25 @@ class MmrStore extends ChangeNotifier {
           'serviceType': design.serviceType.apiValue,
           'fileFormat': design.fileFormat,
           'specSummary': design.specSummary,
+          'materialOrFabric': design.materialOrFabric,
+          'dimensionsOrDpi': design.dimensionsOrDpi,
           'fileSizeLabel': design.fileSizeLabel,
           'colorOption': design.colorOption,
           'placement': design.placement,
           'notes': design.notes,
+          'deliveryMode': design.deliveryMode.apiValue,
+          'polishGoals': design.polishGoals,
         });
         final remoteItem = created?['item'] as Map<String, dynamic>?;
         final remoteId = remoteItem?['id'] as String?;
         if (remoteId != null) {
           String? remoteFileUrl;
-          if (fileBytes != null && fileBytes.isNotEmpty) {
+          if (resolvedRawBytes != null && resolvedRawBytes.isNotEmpty) {
             final upload = await _apiClient.putBinary(
               '/api/designs/$remoteId/file',
-              bytes: fileBytes,
+              bytes: resolvedRawBytes,
               contentType: mimeType ?? 'application/octet-stream',
-              fileName: fileName ?? '${design.title}.$resolvedFormat',
+              fileName: resolvedFileName,
             );
             remoteFileUrl = _apiClient.resolveFileUrl(
               upload?['fileUrl'] as String? ?? upload?['key'] as String?,
@@ -516,7 +587,11 @@ class MmrStore extends ChangeNotifier {
             resolvedFileUrl: remoteFileUrl,
           ).copyWith(
             previewBytes: isImageBytes ? fileBytes : null,
+            rawFileName: resolvedFileName,
+            rawFileBytes: resolvedRawBytes,
             stlMesh: parsedStl,
+            deliveryMode: deliveryMode,
+            polishGoals: effectiveGoals,
           );
           _isBackendConnected = true;
         }
@@ -530,6 +605,8 @@ class MmrStore extends ChangeNotifier {
       filamentOrColor: colorOption,
       placement: placement ?? 'Chest',
       notes: notes.trim(),
+      deliveryMode: deliveryMode,
+      polishGoals: effectiveGoals,
     );
     notifyListeners();
     return design;
@@ -540,13 +617,39 @@ class MmrStore extends ChangeNotifier {
     final title = design?.title ?? 'Custom Print';
     final qty = _quoteDraft.quantity;
     final nextNum = 245 + _orders.length;
-    final is3d = _quoteDraft.serviceType == PrintServiceType.threeDPrinting;
-    final unitPrice = is3d ? 279 : 349;
-    final initialMessage =
-        'Hi MMR Printing! Requesting a quote for $title ($qty ${qty == 1 ? 'unit' : 'units'}) — ${_quoteDraft.filamentOrColor}.';
-    final specSummary = is3d
-        ? '$qty× ${_quoteDraft.filamentOrColor}'
-        : '$qty× ${_quoteDraft.filamentOrColor} (${_quoteDraft.placement})';
+    final isPolish = _quoteDraft.serviceType == PrintServiceType.designPolish;
+    final is3d = _quoteDraft.serviceType.is3dFamily;
+    final deliveryMode = isPolish
+        ? _quoteDraft.deliveryMode
+        : DesignDeliveryMode.polishAndPrint;
+    final goals = isPolish
+        ? (_quoteDraft.polishGoals.isNotEmpty
+            ? _quoteDraft.polishGoals
+            : const ['Make print-ready', 'Add details / flourish'])
+        : const <String>[];
+
+    final unitPrice = isPolish
+        ? (deliveryMode == DesignDeliveryMode.digitalOnly ? 350 : 549)
+        : (is3d ? 279 : 349);
+    final totalPrice = isPolish && deliveryMode == DesignDeliveryMode.digitalOnly
+        ? unitPrice
+        : unitPrice * qty;
+
+    final sourceFileName = design?.rawFileName ??
+        (isPolish
+            ? '${title.replaceAll(RegExp(r'\s+'), '_')}.blend'
+            : null);
+    final sourceBytes = design?.rawFileBytes ??
+        (isPolish ? StlMeshParser.buildDemoBlendBytes(title) : null);
+
+    final initialMessage = isPolish
+        ? 'Hi MMR Printing! Sent $sourceFileName for 3D Design & Polish (${deliveryMode.label}). Goals: ${goals.join(', ')}.${_quoteDraft.notes.isNotEmpty ? ' Note: ${_quoteDraft.notes}' : ''}'
+        : 'Hi MMR Printing! Requesting a quote for $title ($qty ${qty == 1 ? 'unit' : 'units'}) — ${_quoteDraft.filamentOrColor}.';
+    final specSummary = isPolish
+        ? '${deliveryMode.label} · ${design?.fileFormat ?? 'BLEND'}'
+        : (is3d
+            ? '$qty× ${_quoteDraft.filamentOrColor}'
+            : '$qty× ${_quoteDraft.filamentOrColor} (${_quoteDraft.placement})');
 
     var order = PrintOrder(
       id: 'ord_0$nextNum',
@@ -557,20 +660,35 @@ class MmrStore extends ChangeNotifier {
       title: title,
       serviceType: _quoteDraft.serviceType,
       specSummary: specSummary,
-      quantity: qty,
-      pricePhp: unitPrice * qty,
-      status: OrderStatus.quoted,
-      etaOrNote: 'Quote request sent · Awaiting studio confirmation',
+      quantity: isPolish && deliveryMode == DesignDeliveryMode.digitalOnly
+          ? 1
+          : qty,
+      pricePhp: totalPrice,
+      status: isPolish ? OrderStatus.proofReview : OrderStatus.quoted,
+      etaOrNote: isPolish
+          ? 'Blender file received · Studio refining model'
+          : 'Quote request sent · Awaiting studio confirmation',
       pickupCode: '#0$nextNum',
       assignedStation: is3d
           ? 'Bambu Lab P1S · Bay 02'
           : 'DTF Heat Press · Station A',
       printSubstage: 'Slicing',
       printProgressPct: 0,
-      layerProgressLabel: 'Queued for studio review',
+      layerProgressLabel: isPolish
+          ? 'In Blender studio refinement'
+          : 'Queued for studio review',
+      proofVersion: isPolish ? 'Source .blend' : 'Proof v1',
+      proofNote: isPolish
+          ? 'Customer requested: ${goals.join(', ')}. Download the .blend file, polish in Blender, and upload a revised .stl for live 3D review.'
+          : 'Awaiting studio pre-flight review.',
       unreadCount: 1,
       lastActivityLabel: 'Just now',
-      threadTag: 'New quote',
+      threadTag: isPolish ? '3D Polish (.blend)' : 'New quote',
+      deliveryMode: deliveryMode,
+      polishGoals: goals,
+      customerFileName: sourceFileName,
+      customerFileUrl: design?.remoteFileUrl,
+      customerFileBytes: sourceBytes,
     );
 
     if (_apiClient.isConfigured) {
@@ -584,11 +702,36 @@ class MmrStore extends ChangeNotifier {
           'quantity': order.quantity,
           'pricePhp': order.pricePhp,
           'initialMessage': initialMessage,
+          'deliveryMode': order.deliveryMode.apiValue,
+          'polishGoals': order.polishGoals,
+          'customerFileName': order.customerFileName,
         });
         if (res?['item'] is Map<String, dynamic>) {
-          order = PrintOrder.fromApiJson(
+          final remoteOrder = PrintOrder.fromApiJson(
             res!['item'] as Map<String, dynamic>,
             currentUserId: _currentUser?.id ?? 'usr_michael',
+            resolveFileUrl: _apiClient.resolveFileUrl,
+          );
+          String? uploadedSourceUrl = remoteOrder.customerFileUrl;
+          if (sourceBytes != null &&
+              sourceBytes.isNotEmpty &&
+              sourceFileName != null) {
+            final up = await _apiClient.putBinary(
+              '/api/orders/${remoteOrder.id}/files/source',
+              bytes: sourceBytes,
+              contentType: 'application/octet-stream',
+              fileName: sourceFileName,
+            );
+            uploadedSourceUrl = _apiClient.resolveFileUrl(
+              up?['fileUrl'] as String? ?? up?['key'] as String?,
+            );
+          }
+          order = remoteOrder.copyWith(
+            customerFileName: sourceFileName,
+            customerFileUrl: uploadedSourceUrl,
+            customerFileBytes: sourceBytes,
+            deliveryMode: deliveryMode,
+            polishGoals: goals,
           );
           _isBackendConnected = true;
         }
@@ -604,14 +747,21 @@ class MmrStore extends ChangeNotifier {
         senderName: order.customerName,
         body: initialMessage,
         timestampLabel: 'Just now',
+        cardKind: isPolish ? 'blend_source' : null,
+        proofCardTitle: isPolish ? sourceFileName : null,
+        proofCardSubtitle: isPolish
+            ? '${deliveryMode.label} · ${goals.join(' · ')}'
+            : null,
+        attachmentFileName: sourceFileName,
       ),
       OrderMessage(
         id: 'msg_${DateTime.now().millisecondsSinceEpoch + 1}',
         orderId: order.id,
         isFromStudio: true,
         senderName: 'MMR Printing',
-        body:
-            'Got it! Our Apokon studio team received your file and will confirm pricing and proof shortly.',
+        body: isPolish
+            ? 'Received your Blender file ($sourceFileName)! Our studio artist will save it, polish it in Blender, and upload a live 3D revision here for your review.'
+            : 'Got it! Our Apokon studio team received your file and will confirm pricing and proof shortly.',
         timestampLabel: 'Just now',
       ),
     ];
@@ -626,6 +776,78 @@ class MmrStore extends ChangeNotifier {
   void addToBag(String productId) {
     _bagQuantities[productId] = (_bagQuantities[productId] ?? 0) + 1;
     notifyListeners();
+  }
+
+  void addToBagQuantity(String productId, int quantity) {
+    if (quantity <= 0) return;
+    _bagQuantities[productId] = (_bagQuantities[productId] ?? 0) + quantity;
+    notifyListeners();
+  }
+
+  Future<PrintOrder> orderShopProductNow(
+    ShopProduct product, {
+    required int quantity,
+    required String selectedOption,
+  }) async {
+    final qty = quantity.clamp(1, 99);
+    final total = product.pricePhp * qty;
+    final nextNum = 245 + _orders.length;
+
+    var order = PrintOrder(
+      id: 'ord_0$nextNum',
+      orderCode: 'MMR-0$nextNum',
+      customerName: _currentUser?.fullName ?? 'Michael A.',
+      customerInitials: _currentUser?.initials ?? 'MA',
+      customerBadge: _currentUser?.customerTag ?? 'Repeat buyer',
+      title: product.title,
+      serviceType: product.serviceType,
+      specSummary: '$qty× $selectedOption · ${product.materialSpec}',
+      quantity: qty,
+      pricePhp: total,
+      status: OrderStatus.quoted,
+      etaOrNote: 'Ready-made order received · Apokon pickup',
+      pickupCode: '#0$nextNum',
+      assignedStation: product.serviceType.is3dFamily
+          ? 'Bambu Lab P1S · Bay 02'
+          : 'DTF Heat Press · Station A',
+      unreadCount: 0,
+      lastActivityLabel: 'Just now',
+      threadTag: 'Ready-made',
+    );
+
+    if (_apiClient.isConfigured) {
+      try {
+        final res = await _apiClient.postJson('/api/shop/checkout', {
+          'items': [
+            {'productId': product.id, 'quantity': qty},
+          ],
+          'customerName': order.customerName,
+        });
+        if (res?['item'] is Map<String, dynamic>) {
+          order = PrintOrder.fromApiJson(
+            res!['item'] as Map<String, dynamic>,
+            currentUserId: _currentUser?.id ?? 'usr_michael',
+            resolveFileUrl: _apiClient.resolveFileUrl,
+          );
+          _isBackendConnected = true;
+        }
+      } catch (_) {}
+    }
+
+    _orders.insert(0, order);
+    _messagesByOrder[order.id] = [
+      OrderMessage(
+        id: 'msg_${DateTime.now().millisecondsSinceEpoch}',
+        orderId: order.id,
+        isFromStudio: true,
+        senderName: 'MMR Printing',
+        body:
+            'Thanks for ordering ${product.title} ($qty× $selectedOption · ₱$total)! We will message you here as soon as it is ready for Apokon Studio pickup.',
+        timestampLabel: 'Just now',
+      ),
+    ];
+    notifyListeners();
+    return order;
   }
 
   void decrementFromBag(String productId) {
@@ -854,6 +1076,227 @@ class MmrStore extends ChangeNotifier {
   }
 
   // -------------------------------------------------------------------------
+  // Blender 3D Design & Polish Studio Workflow:
+  // Admin downloads .blend -> edits in Blender -> uploads .stl revision ->
+  // Customer inspects in 3D & approves Design Agreement -> Admin delivers 3D model
+  // -------------------------------------------------------------------------
+  Future<ParsedStlMesh?> uploadOrder3dRevision(
+    String orderId, {
+    required String fileName,
+    required Uint8List bytes,
+    String mimeType = 'model/stl',
+    String? note,
+  }) async {
+    final idx = _orders.indexWhere((o) => o.id == orderId);
+    if (idx == -1) return null;
+
+    final current = _orders[idx];
+    final ext = fileName.contains('.')
+        ? fileName.substring(fileName.lastIndexOf('.') + 1).toUpperCase()
+        : 'STL';
+    final parsedMesh = StlMeshParser.parseModel(bytes, ext);
+    final nextRev = current.revisionNumber + 1;
+    final revLabel = 'Rev v$nextRev';
+    final meshSummary = parsedMesh != null
+        ? '${parsedMesh.formattedDimensions} · ${parsedMesh.triangleSummary}'
+        : '$ext 3D revision ready';
+
+    String? remoteUrl;
+    if (_apiClient.isConfigured) {
+      try {
+        final upload = await _apiClient.putBinary(
+          '/api/orders/$orderId/files/revision',
+          bytes: bytes,
+          contentType: mimeType,
+          fileName: fileName,
+        );
+        remoteUrl = _apiClient.resolveFileUrl(
+          upload?['fileUrl'] as String? ?? upload?['key'] as String?,
+        );
+        _isBackendConnected = true;
+      } catch (_) {}
+    }
+
+    _orders[idx] = current.copyWith(
+      status: OrderStatus.proofReview,
+      etaOrNote: '$revLabel uploaded · Waiting for customer agreement',
+      proofVersion: revLabel,
+      proofNote: (note != null && note.trim().isNotEmpty)
+          ? note.trim()
+          : current.proofNote,
+      revisedFileName: fileName,
+      revisedFileUrl: remoteUrl ?? current.revisedFileUrl,
+      revisedFileBytes: bytes,
+      revisedStlMesh: parsedMesh ?? current.revisedStlMesh,
+      revisionNumber: nextRev,
+      agreementSigned: false,
+      lastActivityLabel: 'Now',
+      threadTag: revLabel,
+    );
+
+    final list = _messagesByOrder.putIfAbsent(orderId, () => []);
+    list.add(
+      OrderMessage(
+        id: 'msg_${DateTime.now().millisecondsSinceEpoch}',
+        orderId: orderId,
+        isFromStudio: true,
+        senderName: 'MMR Printing',
+        body: (note != null && note.trim().isNotEmpty)
+            ? note.trim()
+            : 'Uploaded $revLabel ($fileName) from Blender! Rotate and inspect the 3D model below, then tap Approve Design Agreement when you are happy with the changes.',
+        timestampLabel: 'Now',
+        cardKind: '3d_revision',
+        proofCardTitle: '${current.title} · $revLabel',
+        proofCardSubtitle: meshSummary,
+        attachmentFileName: fileName,
+        revisionNumber: nextRev,
+      ),
+    );
+    notifyListeners();
+    return parsedMesh;
+  }
+
+  Future<void> approveDesignAgreement(
+    String orderId, {
+    String? customerNote,
+  }) async {
+    final idx = _orders.indexWhere((o) => o.id == orderId);
+    if (idx == -1) return;
+    final current = _orders[idx];
+
+    final list = _messagesByOrder.putIfAbsent(orderId, () => []);
+    for (var i = 0; i < list.length; i++) {
+      if (list[i].cardKind == '3d_revision' || list[i].proofCardTitle != null) {
+        list[i] = list[i].copyWith(proofApproved: true);
+      }
+    }
+
+    final agreedLabel = current.revisionNumber > 0
+        ? 'Rev v${current.revisionNumber}'
+        : current.proofVersion;
+    final extra = (customerNote != null && customerNote.trim().isNotEmpty)
+        ? ' — "${customerNote.trim()}"'
+        : '';
+
+    list.add(
+      OrderMessage(
+        id: 'msg_${DateTime.now().millisecondsSinceEpoch}',
+        orderId: orderId,
+        isFromStudio: false,
+        senderName: current.customerName,
+        body:
+            'Design Agreement approved for $agreedLabel (${current.title}, ₱${current.pricePhp})$extra. Ready for final 3D model delivery${current.deliveryMode == DesignDeliveryMode.polishAndPrint ? ' & printing' : ''}.',
+        timestampLabel: 'Now',
+        cardKind: 'agreement',
+        proofCardTitle: 'Design Agreement Confirmed · $agreedLabel',
+        proofCardSubtitle:
+            '${current.deliveryMode.label} · Agreed price ₱${current.pricePhp}',
+        proofApproved: true,
+        revisionNumber: current.revisionNumber,
+      ),
+    );
+
+    _orders[idx] = current.copyWith(
+      agreementSigned: true,
+      etaOrNote: current.deliveryMode == DesignDeliveryMode.digitalOnly
+          ? 'Design agreed · Studio preparing final 3D file'
+          : 'Design agreed · Ready for final 3D delivery & printing',
+      lastActivityLabel: 'Now',
+      threadTag: 'Agreed · $agreedLabel',
+    );
+    notifyListeners();
+
+    if (_apiClient.isConfigured) {
+      try {
+        await _apiClient.postJson('/api/orders/$orderId/agreement', {
+          'note': customerNote ?? '',
+          'revisionNumber': current.revisionNumber,
+        });
+        _isBackendConnected = true;
+      } catch (_) {}
+    }
+  }
+
+  Future<void> deliverFinal3dModel(
+    String orderId, {
+    required String fileName,
+    required Uint8List bytes,
+    String mimeType = 'model/stl',
+    bool alsoStartPrinting = false,
+  }) async {
+    final idx = _orders.indexWhere((o) => o.id == orderId);
+    if (idx == -1) return;
+    final current = _orders[idx];
+
+    final ext = fileName.contains('.')
+        ? fileName.substring(fileName.lastIndexOf('.') + 1).toUpperCase()
+        : 'STL';
+    final parsedMesh = StlMeshParser.parseModel(bytes, ext);
+
+    String? remoteUrl;
+    if (_apiClient.isConfigured) {
+      try {
+        final upload = await _apiClient.putBinary(
+          '/api/orders/$orderId/files/final',
+          bytes: bytes,
+          contentType: mimeType,
+          fileName: fileName,
+        );
+        remoteUrl = _apiClient.resolveFileUrl(
+          upload?['fileUrl'] as String? ?? upload?['key'] as String?,
+        );
+        await _apiClient.postJson('/api/orders/$orderId/deliver-model', {
+          'fileName': fileName,
+          'alsoStartPrinting': alsoStartPrinting,
+        });
+        _isBackendConnected = true;
+      } catch (_) {}
+    }
+
+    final nextStatus = alsoStartPrinting
+        ? OrderStatus.printing
+        : (current.deliveryMode == DesignDeliveryMode.digitalOnly
+            ? OrderStatus.completed
+            : OrderStatus.printing);
+
+    _orders[idx] = current.copyWith(
+      status: nextStatus,
+      agreementSigned: true,
+      finalModelDelivered: true,
+      finalDeliveryFileName: fileName,
+      finalDeliveryUrl: remoteUrl ?? current.finalDeliveryUrl,
+      finalDeliveryBytes: bytes,
+      revisedStlMesh: parsedMesh ?? current.revisedStlMesh,
+      etaOrNote: nextStatus == OrderStatus.completed
+          ? 'Final 3D model delivered digitally'
+          : 'Final 3D model delivered · Queued for printing',
+      lastActivityLabel: 'Now',
+      threadTag: '3D Model Sent',
+    );
+
+    final list = _messagesByOrder.putIfAbsent(orderId, () => []);
+    list.add(
+      OrderMessage(
+        id: 'msg_${DateTime.now().millisecondsSinceEpoch}',
+        orderId: orderId,
+        isFromStudio: true,
+        senderName: 'MMR Printing',
+        body:
+            'Your final print-ready 3D model ($fileName) is ready! Download it directly below or inspect it in 3D.${nextStatus == OrderStatus.printing ? ' We have also moved your order into the Apokon Studio printing queue.' : ''}',
+        timestampLabel: 'Now',
+        cardKind: 'final_delivery',
+        proofCardTitle: 'Final 3D Model Ready · $fileName',
+        proofCardSubtitle: parsedMesh != null
+            ? '${parsedMesh.formattedDimensions} · ${parsedMesh.triangleSummary}'
+            : 'Print-ready 3D delivery from Apokon Studio',
+        proofApproved: true,
+        attachmentFileName: fileName,
+      ),
+    );
+    notifyListeners();
+  }
+
+  // -------------------------------------------------------------------------
   // Admin Workflow Operations
   // -------------------------------------------------------------------------
   Future<void> updateOrderStatus(
@@ -1063,6 +1506,27 @@ class MmrStore extends ChangeNotifier {
         verifiedLabel: 'Manifold mesh',
         verifiedSubtitle: 'Ready for slicing',
       ),
+      SavedDesign(
+        id: 'des_rover_blend',
+        title: 'Capstone Rover Chassis',
+        serviceType: PrintServiceType.designPolish,
+        fileFormat: 'BLEND',
+        specSummary: 'BLEND · Polish + 3D Print',
+        materialOrFabric: 'Blender Prep + PLA+',
+        dimensionsOrDpi: 'Blender scene · Studio prep queued',
+        fileSizeLabel: '6.8 MB',
+        savedAgoLabel: 'Saved today',
+        colorOption: 'Ice Blue PLA',
+        rawFileName: 'Capstone_Rover_Draft.blend',
+        verifiedLabel: 'Blender source (.blend)',
+        verifiedSubtitle: 'Apokon Studio refines & sends live 3D proof',
+        deliveryMode: DesignDeliveryMode.polishAndPrint,
+        polishGoals: [
+          'Make print-ready',
+          'Thicken walls / resize',
+          'Add details / flourish',
+        ],
+      ),
     ]);
 
     _shopProducts.addAll(const [
@@ -1181,6 +1645,44 @@ class MmrStore extends ChangeNotifier {
         lastActivityLabel: '10:46 AM',
         threadTag: 'Proof v2',
         isCurrentCustomer: true,
+      ),
+      PrintOrder(
+        id: 'ord_0243',
+        orderCode: 'MMR-0243',
+        customerName: 'Michael A.',
+        customerInitials: 'MA',
+        customerBadge: 'Repeat buyer',
+        title: 'Capstone Rover Chassis',
+        serviceType: PrintServiceType.designPolish,
+        specSummary: 'Polish + 3D Print · BLEND',
+        quantity: 1,
+        pricePhp: 549,
+        status: OrderStatus.proofReview,
+        etaOrNote: 'Rev v1 ready · Inspect 3D model & confirm agreement',
+        pickupCode: '#0243',
+        shelfLocation: 'Shelf A2',
+        paymentStatus: 'GCash pending',
+        assignedStation: 'Bambu Lab P1S · Bay 02',
+        printSubstage: 'Slicing',
+        printProgressPct: 0,
+        layerProgressLabel: 'Blender polish v1 ready for review',
+        proofVersion: 'Rev v1',
+        proofNote:
+            'Reinforced wheel-arch mounts to 3.2 mm wall thickness, fixed non-manifold sensor turret seams, and beveled edges for clean support-free printing.',
+        preflightChecks: [true, true, true],
+        unreadCount: 1,
+        lastActivityLabel: '11:15 AM',
+        threadTag: '3D Polish · Rev v1',
+        isCurrentCustomer: true,
+        deliveryMode: DesignDeliveryMode.polishAndPrint,
+        polishGoals: [
+          'Make print-ready',
+          'Thicken walls / resize',
+          'Add details / flourish',
+        ],
+        customerFileName: 'Capstone_Rover_Draft.blend',
+        revisedFileName: 'Capstone_Rover_Polished_v1.stl',
+        revisionNumber: 1,
       ),
       PrintOrder(
         id: 'ord_0238',
@@ -1323,6 +1825,51 @@ class MmrStore extends ChangeNotifier {
         timestampLabel: '10:48 AM',
       ),
     ];
+
+    _messagesByOrder['ord_0243'] = [
+      const OrderMessage(
+        id: 'msg_blend_1',
+        orderId: 'ord_0243',
+        isFromStudio: false,
+        senderName: 'Michael A.',
+        body:
+            'Hi MMR Printing! Sent my Capstone_Rover_Draft.blend — could you thicken the chassis walls, clean the camera turret mesh, and add beveled details?',
+        timestampLabel: '10:15 AM',
+        cardKind: 'blend_source',
+        proofCardTitle: 'Capstone_Rover_Draft.blend',
+        proofCardSubtitle:
+            'Polish + 3D Print · Make print-ready · Thicken walls / resize · Add details / flourish',
+        attachmentFileName: 'Capstone_Rover_Draft.blend',
+      ),
+      const OrderMessage(
+        id: 'msg_blend_2',
+        orderId: 'ord_0243',
+        isFromStudio: true,
+        senderName: 'MMR Printing',
+        body:
+            'Edited your .blend in Blender! We reinforced the wheel mounts to 3.2 mm, fixed all non-manifold edges, and added beveled turret accents. Inspect the live 3D revision below and confirm the Design Agreement when ready.',
+        timestampLabel: '11:15 AM',
+        cardKind: '3d_revision',
+        proofCardTitle: 'Capstone Rover Chassis · Rev v1',
+        proofCardSubtitle: '128 × 92 × 46 mm · Polished Blender export (.stl)',
+        attachmentFileName: 'Capstone_Rover_Polished_v1.stl',
+        revisionNumber: 1,
+      ),
+    ];
+
+    // Hydrate demo binary bytes & parsed STL mesh for the seeded Blender order
+    final demoBlendBytes =
+        StlMeshParser.buildDemoBlendBytes('Capstone Rover Chassis');
+    final demoStlBytes = StlMeshParser.buildSampleRoverStlBytes();
+    final demoMesh = StlMeshParser.parse(demoStlBytes);
+    final roverIdx = _orders.indexWhere((o) => o.id == 'ord_0243');
+    if (roverIdx != -1) {
+      _orders[roverIdx] = _orders[roverIdx].copyWith(
+        customerFileBytes: demoBlendBytes,
+        revisedFileBytes: demoStlBytes,
+        revisedStlMesh: demoMesh,
+      );
+    }
 
     _messagesByOrder['ord_0244'] = [
       const OrderMessage(

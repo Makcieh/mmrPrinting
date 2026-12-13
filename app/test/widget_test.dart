@@ -45,20 +45,14 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('What are you printing?'), findsOneWidget);
-    await tester.scrollUntilVisible(
-      find.text('Choose a saved design'),
-      200,
-      scrollable: find.byType(Scrollable).first,
-    );
+    await tester.ensureVisible(find.text('Choose a saved design'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Choose a saved design'));
     await tester.pumpAndSettle();
 
     expect(find.text('Choose a design'), findsOneWidget);
-    await tester.scrollUntilVisible(
-      find.text('Continue'),
-      200,
-      scrollable: find.byType(Scrollable).first,
-    );
+    await tester.ensureVisible(find.text('Continue'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Continue'));
     await tester.pumpAndSettle();
 
@@ -86,11 +80,8 @@ void main() {
     expect(find.text('Admin orders'), findsOneWidget);
     expect(find.text('Apokon Print Studio'), findsOneWidget);
 
-    await tester.scrollUntilVisible(
-      find.text('Open proof review'),
-      200,
-      scrollable: find.byType(Scrollable).first,
-    );
+    await tester.ensureVisible(find.text('Open proof review').first);
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Open proof review').first);
     await tester.pumpAndSettle();
 
@@ -293,5 +284,157 @@ endsolid cube
     );
     await tester.pumpAndSettle();
     expect(find.text('Pay via GCash QR'), findsOneWidget);
+  });
+
+  test('StlMeshParser parses Wavefront OBJ meshes and sample rover STL', () {
+    const obj = '''
+v 0 0 0
+v 100 0 0
+v 100 50 0
+v 0 50 40
+f 1 2 3 4
+''';
+    final parsedObj = StlMeshParser.parseObj(Uint8List.fromList(obj.codeUnits));
+    expect(parsedObj, isNotNull);
+    expect(parsedObj!.totalTriangleCount, 2);
+    expect(parsedObj.formattedDimensions, '100 × 40 × 50 mm');
+
+    final roverBytes = StlMeshParser.buildSampleRoverStlBytes();
+    final roverMesh = StlMeshParser.parse(roverBytes);
+    expect(roverMesh, isNotNull);
+    expect(roverMesh!.totalTriangleCount, greaterThan(20));
+  });
+
+  testWidgets(
+      '3D Design & Polish flow: Customer inspects Blender 3D revision & agrees',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(1280, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    // 1. Service selection shows 3D Design & Polish (.blend)
+    await tester.pumpWidget(
+      const MmrPrintingApp(
+        key: ValueKey('polish_service'),
+        initialLocation: '/print',
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('3D Design & Polish'), findsOneWidget);
+    await tester.tap(find.text('3D Design & Polish'));
+    await tester.pumpAndSettle();
+    expect(find.text('How 3D Design & Polish works'), findsOneWidget);
+
+    // 2. Customer Order Chat for seeded .blend order shows revision & agreement
+    await tester.pumpWidget(
+      const MmrPrintingApp(
+        key: ValueKey('polish_chat'),
+        initialLocation: '/chat/ord_0243',
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Capstone_Rover_Draft.blend'), findsOneWidget);
+    expect(find.text('Capstone Rover Chassis · Rev v1'), findsOneWidget);
+
+    await tester.ensureVisible(find.text('Approve Design Agreement'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Approve Design Agreement'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Confirm Design Agreement?'), findsOneWidget);
+    await tester.tap(find.text('Approve Agreement'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Design Agreement confirmed'), findsOneWidget);
+  });
+
+  testWidgets(
+      'Admin Blender Workbench downloads .blend, uploads revision & delivers final 3D model',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(1280, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(
+      const MmrPrintingApp(
+        key: ValueKey('admin_blender_workbench'),
+        initialLocation: '/admin/orders/ord_0243/proof',
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Blender Studio Workflow'), findsOneWidget);
+    expect(find.text('Download .blend'), findsOneWidget);
+
+    // Upload a new Blender 3D revision (.stl)
+    await tester.ensureVisible(find.text('Upload 3D revision'));
+    await tester.tap(find.text('Upload 3D revision'));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('Rev v2'), findsWidgets);
+
+    // Deliver final 3D model to customer
+    await tester.ensureVisible(find.text('Send final 3D model to customer'));
+    await tester.tap(find.text('Send final 3D model to customer'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Send final 3D model to customer?'), findsOneWidget);
+    await tester.tap(find.text('Deliver 3D model'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('3D model sent'), findsOneWidget);
+  });
+
+  testWidgets(
+      'Tapping a Ready-Made Shop product opens full individual preview & bag flow',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(1280, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    // 1. Open Ready-Made Shop and tap Cyber Ronin Tee
+    await tester.pumpWidget(
+      const MmrPrintingApp(
+        key: ValueKey('shop_to_detail'),
+        initialLocation: '/shop',
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Cyber Ronin Tee').first);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Studio photo'), findsOneWidget);
+    expect(find.text('Apparel mockup'), findsOneWidget);
+    expect(find.text('More ready-made designs'), findsOneWidget);
+
+    // Switch to interactive Apparel mockup preview
+    await tester.tap(find.text('Apparel mockup'));
+    await tester.pumpAndSettle();
+    expect(find.text('Front · Jet Black'), findsOneWidget);
+
+    // Add to Print Bag from detail screen
+    await tester.ensureVisible(find.text('Add to Print Bag · ₱399'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Add to Print Bag · ₱399'));
+    await tester.pumpAndSettle();
+    expect(find.text('1 in bag'), findsOneWidget);
+
+    // 2. Open a 3D product directly (/shop/prod_iot_case) & inspect 3D view
+    await tester.pumpWidget(
+      const MmrPrintingApp(
+        key: ValueKey('shop_3d_detail'),
+        initialLocation: '/shop/prod_iot_case',
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('IoT Sensor Case'), findsWidgets);
+    expect(find.text('3D view'), findsOneWidget);
+    await tester.tap(find.text('3D view'));
+    await tester.pumpAndSettle();
+    expect(find.text('Drag to rotate · Ice Blue PLA'), findsOneWidget);
   });
 }

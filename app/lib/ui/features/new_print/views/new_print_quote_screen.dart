@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../../data/repositories/mmr_store.dart';
+import '../../../../domain/models/models.dart';
 import '../../../core/layout/app_breakpoints.dart';
 import '../../../core/motion/app_motion_widgets.dart';
 import '../../../core/theme/app_tokens.dart';
@@ -54,7 +55,13 @@ class _NewPrintQuoteScreenState extends State<NewPrintQuoteScreen> {
     final draft = store.quoteDraft;
     final design =
         store.getDesignById(draft.selectedDesignId) ?? store.designs.first;
+    final isPolish = draft.serviceType == PrintServiceType.designPolish ||
+        design.serviceType == PrintServiceType.designPolish;
     final is3d = design.is3d;
+    final showBlendStudioCard =
+        (isPolish || design.isBlenderSource) && design.stlMesh == null;
+    final isDigitalOnly =
+        isPolish && draft.deliveryMode == DesignDeliveryMode.digitalOnly;
 
     final isWide = MediaQuery.sizeOf(context).width >= 860;
 
@@ -62,58 +69,117 @@ class _NewPrintQuoteScreenState extends State<NewPrintQuoteScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text('Drag to rotate', style: AppTypography.bodySm),
-              AppStatusBadge(
-                label: _selectedAngle,
-                tone: AppBadgeTone.accent,
-              ),
-            ],
-          ),
-          const SizedBox(height: AppSpacing.sm),
-          if (is3d)
-            Interactive3dModelCanvas(
-              filamentName: draft.filamentOrColor,
-              modelHint: design.title,
-              yawDegrees: switch (_selectedAngle) {
-                'Front' => 0,
-                'Back' => 180,
-                'Top' => 18,
-                _ => 35,
-              },
-              pitchDegrees: _selectedAngle == 'Top' ? 72 : 24,
-              height: isWide ? 320 : 164,
-              badgeText: design.fileFormat,
-              stlMesh: design.stlMesh,
-            )
-          else
-            ApparelMockupCanvas(
-              shirtColorName: draft.filamentOrColor,
-              placement: draft.placement,
-              side: _selectedAngle == 'Back' ? 'Back' : 'Front',
-              height: isWide ? 320 : 164,
-              badgeText: design.fileFormat,
-              artworkBytes: design.previewBytes,
-              artworkUrl: design.remoteFileUrl,
-            ),
-          const SizedBox(height: AppSpacing.md),
-          Row(
-            children: [
-              for (final angle in _angles) ...[
-                Expanded(
-                  child: AppFilterChip(
-                    label: angle,
-                    selected: _selectedAngle == angle,
-                    onTap: () => setState(() => _selectedAngle = angle),
+          if (showBlendStudioCard)
+            MmrVfxBackdrop(
+              padding: const EdgeInsets.all(AppSpacing.lg),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Container(
+                        width: 44,
+                        height: 44,
+                        decoration: BoxDecoration(
+                          color: AppColors.vfxIce.withValues(alpha: 0.16),
+                          borderRadius: AppRadius.brSm,
+                          border: Border.all(
+                            color: AppColors.vfxIce.withValues(alpha: 0.35),
+                          ),
+                        ),
+                        child: const Icon(
+                          Icons.auto_fix_high_outlined,
+                          color: AppColors.vfxIce,
+                        ),
+                      ),
+                      const SizedBox(width: AppSpacing.md),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              design.rawFileName ?? '${design.title}.blend',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: AppTypography.h3.copyWith(
+                                color: AppColors.surface,
+                              ),
+                            ),
+                            Text(
+                              'Blender Source · ${design.fileSizeLabel}',
+                              style: AppTypography.bodySm.copyWith(
+                                color: AppColors.vfxIce,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
                   ),
+                  const SizedBox(height: AppSpacing.md),
+                  Text(
+                    'Our studio will open your .blend file in Blender, apply your requested polish & fixes, and send a rotatable 3D revision right in Order Chat for your Design Agreement.',
+                    style: AppTypography.bodySm.copyWith(
+                      color: AppColors.surface.withValues(alpha: 0.86),
+                    ),
+                  ),
+                ],
+              ),
+            )
+          else ...[
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text('Drag to rotate', style: AppTypography.bodySm),
+                AppStatusBadge(
+                  label: _selectedAngle,
+                  tone: AppBadgeTone.accent,
                 ),
-                if (angle != _angles.last)
-                  const SizedBox(width: AppSpacing.xs + 2),
               ],
-            ],
-          ),
+            ),
+            const SizedBox(height: AppSpacing.sm),
+            if (is3d)
+              Interactive3dModelCanvas(
+                filamentName: draft.filamentOrColor,
+                modelHint: design.title,
+                yawDegrees: switch (_selectedAngle) {
+                  'Front' => 0,
+                  'Back' => 180,
+                  'Top' => 18,
+                  _ => 35,
+                },
+                pitchDegrees: _selectedAngle == 'Top' ? 72 : 24,
+                height: isWide ? 320 : 164,
+                badgeText: design.fileFormat,
+                stlMesh: design.stlMesh,
+              )
+            else
+              ApparelMockupCanvas(
+                shirtColorName: draft.filamentOrColor,
+                placement: draft.placement,
+                side: _selectedAngle == 'Back' ? 'Back' : 'Front',
+                height: isWide ? 320 : 164,
+                badgeText: design.fileFormat,
+                artworkBytes: design.previewBytes,
+                artworkUrl: design.remoteFileUrl,
+              ),
+            const SizedBox(height: AppSpacing.md),
+            Row(
+              children: [
+                for (final angle in _angles) ...[
+                  Expanded(
+                    child: AppFilterChip(
+                      label: angle,
+                      selected: _selectedAngle == angle,
+                      onTap: () => setState(() => _selectedAngle = angle),
+                    ),
+                  ),
+                  if (angle != _angles.last)
+                    const SizedBox(width: AppSpacing.xs + 2),
+                ],
+              ],
+            ),
+          ],
           const SizedBox(height: AppSpacing.lg),
           Row(
             children: [
@@ -129,19 +195,20 @@ class _NewPrintQuoteScreenState extends State<NewPrintQuoteScreen> {
                   ],
                 ),
               ),
-              AppButton(
-                label: 'Full preview',
-                tone: AppButtonTone.secondary,
-                leadingIcon: Icons.visibility_outlined,
-                expanded: false,
-                compact: true,
-                onPressed: () {
-                  final path = is3d
-                      ? '/designs/${design.id}/preview-3d'
-                      : '/designs/${design.id}/preview-tee';
-                  context.push(path);
-                },
-              ),
+              if (!showBlendStudioCard)
+                AppButton(
+                  label: 'Full preview',
+                  tone: AppButtonTone.secondary,
+                  leadingIcon: Icons.visibility_outlined,
+                  expanded: false,
+                  compact: true,
+                  onPressed: () {
+                    final path = is3d
+                        ? '/designs/${design.id}/preview-3d'
+                        : '/designs/${design.id}/preview-tee';
+                    context.push(path);
+                  },
+                ),
             ],
           ),
         ],
@@ -153,52 +220,102 @@ class _NewPrintQuoteScreenState extends State<NewPrintQuoteScreen> {
       children: [
         AppCard(
           child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text(
-                    is3d ? 'Selected filament' : 'Selected shirt',
-                    style: AppTypography.labelMd,
-                  ),
-                  AppStatusBadge(
-                    label: draft.filamentOrColor,
-                    tone: AppBadgeTone.accent,
-                  ),
-                ],
-              ),
-              const Divider(height: AppSpacing.xl),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text('Quantity', style: AppTypography.labelMd),
-                  Row(
-                    children: [
-                      AppIconButton(
-                        icon: Icons.remove,
-                        tooltip: 'Decrease',
-                        onPressed: draft.quantity > 1
-                            ? () => store.updateQuoteQuantity(-1)
-                            : null,
-                      ),
-                      Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: AppSpacing.lg,
-                        ),
-                        child: AnimatedCount(
-                          value: draft.quantity,
-                          style: AppTypography.h2,
+              if (isPolish) ...[
+                Text('Fulfillment option', style: AppTypography.labelMd),
+                const SizedBox(height: AppSpacing.sm),
+                Row(
+                  children: [
+                    for (final dm in DesignDeliveryMode.values) ...[
+                      Expanded(
+                        child: AppFilterChip(
+                          label: dm.label,
+                          selected: draft.deliveryMode == dm,
+                          onTap: () => store.updateQuoteDeliveryMode(dm),
                         ),
                       ),
-                      AppIconButton(
-                        icon: Icons.add,
-                        tooltip: 'Increase',
-                        onPressed: () => store.updateQuoteQuantity(1),
-                      ),
+                      if (dm != DesignDeliveryMode.values.last)
+                        const SizedBox(width: AppSpacing.sm),
                     ],
-                  ),
-                ],
-              ),
+                  ],
+                ),
+                const Divider(height: AppSpacing.xl),
+                Text('Requested polish goals', style: AppTypography.labelMd),
+                const SizedBox(height: AppSpacing.sm),
+                Wrap(
+                  spacing: AppSpacing.xs + 2,
+                  runSpacing: AppSpacing.xs + 2,
+                  children: [
+                    for (final goal in draft.polishGoals)
+                      AppStatusBadge(label: goal, tone: AppBadgeTone.accent),
+                  ],
+                ),
+                const Divider(height: AppSpacing.xl),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text('Estimated total', style: AppTypography.labelMd),
+                    Text(
+                      isDigitalOnly
+                          ? '₱350 · Digital 3D'
+                          : '₱${549 * draft.quantity} · Polish + Print',
+                      style: AppTypography.h3.copyWith(
+                        color: AppColors.accent,
+                        fontFeatures: AppTypography.tabular,
+                      ),
+                    ),
+                  ],
+                ),
+                if (!isDigitalOnly) const Divider(height: AppSpacing.xl),
+              ],
+              if (!isDigitalOnly) ...[
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(
+                      is3d ? 'Selected filament' : 'Selected shirt',
+                      style: AppTypography.labelMd,
+                    ),
+                    AppStatusBadge(
+                      label: draft.filamentOrColor,
+                      tone: AppBadgeTone.accent,
+                    ),
+                  ],
+                ),
+                const Divider(height: AppSpacing.xl),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text('Quantity', style: AppTypography.labelMd),
+                    Row(
+                      children: [
+                        AppIconButton(
+                          icon: Icons.remove,
+                          tooltip: 'Decrease',
+                          onPressed: draft.quantity > 1
+                              ? () => store.updateQuoteQuantity(-1)
+                              : null,
+                        ),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: AppSpacing.lg,
+                          ),
+                          child: AnimatedCount(
+                            value: draft.quantity,
+                            style: AppTypography.h2,
+                          ),
+                        ),
+                        AppIconButton(
+                          icon: Icons.add,
+                          tooltip: 'Increase',
+                          onPressed: () => store.updateQuoteQuantity(1),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ],
             ],
           ),
         ),
@@ -212,7 +329,10 @@ class _NewPrintQuoteScreenState extends State<NewPrintQuoteScreen> {
         const SizedBox(height: AppSpacing.sm),
         Center(
           child: Text(
-            'We confirm price and turnaround after review.',
+            isPolish
+                ? 'Studio sends a live 3D proof in chat before final payment or printing.'
+                : 'We confirm price and turnaround after review.',
+            textAlign: TextAlign.center,
             style: AppTypography.bodySm,
           ),
         ),

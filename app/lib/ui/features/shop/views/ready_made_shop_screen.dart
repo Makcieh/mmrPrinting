@@ -267,6 +267,7 @@ class _ReadyMadeShopScreenState extends State<ReadyMadeShopScreen> {
                       return _ProductCard(
                         product: item,
                         quantityInBag: qtyInBag,
+                        onOpenDetail: () => context.push('/shop/${item.id}'),
                         onAdd: () => store.addToBag(item.id),
                         onDecrement: () => store.decrementFromBag(item.id),
                       );
@@ -506,12 +507,14 @@ class _ProductCard extends StatelessWidget {
   const _ProductCard({
     required this.product,
     required this.quantityInBag,
+    required this.onOpenDetail,
     required this.onAdd,
     required this.onDecrement,
   });
 
   final ShopProduct product;
   final int quantityInBag;
+  final VoidCallback onOpenDetail;
   final VoidCallback onAdd;
   final VoidCallback onDecrement;
 
@@ -519,6 +522,7 @@ class _ProductCard extends StatelessWidget {
   Widget build(BuildContext context) {
     return AppCard(
       padding: const EdgeInsets.all(AppSpacing.md),
+      onTap: onOpenDetail,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [

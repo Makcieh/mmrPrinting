@@ -67,7 +67,7 @@ class NewPrintServiceScreen extends StatelessWidget {
                           children: [
                             _ServiceChoiceCard(
                               title: '3D Printing',
-                              subtitle: 'STL or 3MF · Models & parts',
+                              subtitle: 'STL, OBJ, or 3MF · Ready-to-slice models',
                               icon: Icons.view_in_ar_outlined,
                               selected:
                                   selected == PrintServiceType.threeDPrinting,
@@ -87,6 +87,42 @@ class NewPrintServiceScreen extends StatelessWidget {
                             ),
                           ],
                         ),
+                        const SizedBox(height: AppSpacing.md),
+                        _ServiceChoiceCard(
+                          title: '3D Design & Polish',
+                          subtitle:
+                              'BLEND, OBJ, or STL · Studio Blender polish, live 3D proof & agreement',
+                          icon: Icons.auto_fix_high_outlined,
+                          badge: 'Send .blend',
+                          selected: selected == PrintServiceType.designPolish,
+                          onTap: () => store.selectQuoteService(
+                            PrintServiceType.designPolish,
+                          ),
+                        ),
+                        if (selected == PrintServiceType.designPolish) ...[
+                          const SizedBox(height: AppSpacing.md),
+                          AppCard(
+                            backgroundColor: AppColors.accentSubtle,
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'How 3D Design & Polish works',
+                                  style: AppTypography.labelMd.copyWith(
+                                    color: AppColors.accent,
+                                  ),
+                                ),
+                                const SizedBox(height: AppSpacing.xs),
+                                Text(
+                                  '1. Upload your .blend file  →  2. Admin edits & flourishes it in Blender  →  3. Inspect live 3D revision & confirm agreement in chat  →  4. Receive your final 3D model (or print at Apokon Studio).',
+                                  style: AppTypography.bodySm.copyWith(
+                                    color: AppColors.primary,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
                         const SizedBox(height: AppSpacing.lg),
 
               // Need design help card
@@ -166,6 +202,7 @@ class _ServiceChoiceCard extends StatelessWidget {
     required this.icon,
     required this.selected,
     required this.onTap,
+    this.badge,
   });
 
   final String title;
@@ -173,27 +210,63 @@ class _ServiceChoiceCard extends StatelessWidget {
   final IconData icon;
   final bool selected;
   final VoidCallback onTap;
+  final String? badge;
 
   @override
   Widget build(BuildContext context) {
+    final isBlender = icon == Icons.auto_fix_high_outlined;
     return AppCard(
       selected: selected,
       onTap: onTap,
       child: Row(
         children: [
-          AppMediaSlot(
-            icon: icon,
-            caption: title,
-            width: 58,
-            height: 58,
-            tintColor: selected ? AppColors.surface : AppColors.neutralBg,
-          ),
+          if (isBlender)
+            Container(
+              width: 58,
+              height: 58,
+              decoration: BoxDecoration(
+                gradient: const LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: [AppColors.vfxAbyss, AppColors.vfxCobalt],
+                ),
+                borderRadius: AppRadius.brSm,
+                border: Border.all(
+                  color: AppColors.vfxIce.withValues(alpha: 0.35),
+                ),
+              ),
+              child: const Icon(
+                Icons.auto_fix_high_outlined,
+                color: AppColors.vfxIce,
+                size: 26,
+              ),
+            )
+          else
+            AppMediaSlot(
+              icon: icon,
+              caption: title,
+              width: 58,
+              height: 58,
+              tintColor: selected ? AppColors.surface : AppColors.neutralBg,
+            ),
           const SizedBox(width: AppSpacing.md),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(title, style: AppTypography.h3),
+                Wrap(
+                  spacing: AppSpacing.sm,
+                  runSpacing: AppSpacing.xs,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text(title, style: AppTypography.h3),
+                    if (badge != null)
+                      AppStatusBadge(
+                        label: badge!,
+                        tone: AppBadgeTone.accent,
+                      ),
+                  ],
+                ),
                 const SizedBox(height: 2),
                 Text(subtitle, style: AppTypography.bodySm),
               ],

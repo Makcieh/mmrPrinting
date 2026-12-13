@@ -283,6 +283,7 @@ class _AdminShopScreenState extends State<AdminShopScreen> {
         for (final item in store.shopProducts) ...[
           AppCard(
             padding: const EdgeInsets.all(AppSpacing.md),
+            onTap: () => context.push('/shop/${item.id}'),
             child: Row(
               children: [
                 AppMediaSlot(

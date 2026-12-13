@@ -25,7 +25,15 @@ class PickedDesignFile {
   bool get isImage =>
       extension == 'PNG' || extension == 'JPG' || extension == 'JPEG';
 
-  bool get is3dModel => extension == 'STL' || extension == '3MF';
+  bool get isBlenderFile => extension == 'BLEND';
+
+  bool get isPreviewable3dMesh => extension == 'STL' || extension == 'OBJ';
+
+  bool get is3dModel =>
+      extension == 'STL' ||
+      extension == '3MF' ||
+      extension == 'OBJ' ||
+      extension == 'BLEND';
 
   String get formattedSize {
     if (sizeBytes < 1024) return '$sizeBytes B';
@@ -36,8 +44,12 @@ class PickedDesignFile {
   }
 }
 
-/// Opens a native browser file chooser on Web for STL, 3MF, PNG, JPG, and PDF
-/// print files (up to 50 MB), with a safe non-blocking stub on VM/tests.
+/// Opens a native browser file chooser on Web for BLEND, STL, OBJ, 3MF, PNG,
+/// JPG, and PDF files (up to 50 MB), with a safe non-blocking stub on VM/tests.
 abstract final class DesignFilePicker {
-  static Future<PickedDesignFile?> pickDesignFile() => impl.pickDesignFile();
+  static const defaultAccept = '.blend,.stl,.obj,.3mf,.png,.jpg,.jpeg,.pdf';
+  static const threeDRevisionAccept = '.stl,.obj,.3mf,.blend';
+
+  static Future<PickedDesignFile?> pickDesignFile({String? accept}) =>
+      impl.pickDesignFile(accept: accept ?? defaultAccept);
 }

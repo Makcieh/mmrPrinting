@@ -36,7 +36,7 @@ class _AdminPickupReleaseScreenState extends State<AdminPickupReleaseScreen> {
           Row(
             children: [
               AppMediaSlot(
-                icon: order.serviceType == PrintServiceType.threeDPrinting
+                icon: order.serviceType.is3dFamily
                     ? Icons.view_in_ar_outlined
                     : Icons.checkroom_outlined,
                 caption: order.orderCode,

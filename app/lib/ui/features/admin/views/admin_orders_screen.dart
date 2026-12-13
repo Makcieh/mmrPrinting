@@ -285,7 +285,7 @@ class _AdminOrderCard extends StatelessWidget {
           Row(
             children: [
               AppMediaSlot(
-                icon: order.serviceType == PrintServiceType.threeDPrinting
+                icon: order.serviceType.is3dFamily
                     ? Icons.view_in_ar_outlined
                     : Icons.checkroom_outlined,
                 caption: order.title,
@@ -304,6 +304,11 @@ class _AdminOrderCard extends StatelessWidget {
                       children: [
                         Text(order.customerName, style: AppTypography.h3),
                         AppStatusBadge(label: order.customerBadge),
+                        if (order.isDesignPolish)
+                          const AppStatusBadge(
+                            label: '3D Polish',
+                            tone: AppBadgeTone.accent,
+                          ),
                       ],
                     ),
                     const SizedBox(height: 2),

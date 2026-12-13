@@ -61,9 +61,162 @@ class ParsedStlMesh {
   }
 }
 
-/// Pure-Dart parser supporting both **Binary STL** and **ASCII STL** files.
+/// Pure-Dart parser supporting **Binary STL**, **ASCII STL**, and **Wavefront OBJ** files.
 abstract final class StlMeshParser {
   static const int _maxRenderTriangles = 640;
+
+  /// Automatically parses `.STL` or `.OBJ` bytes based on [extension].
+  static ParsedStlMesh? parseModel(Uint8List bytes, String extension) {
+    final ext = extension.trim().toUpperCase();
+    if (ext == 'OBJ') return parseObj(bytes);
+    if (ext == 'STL') return parse(bytes);
+    return null;
+  }
+
+  /// Parses an ASCII Wavefront `.obj` mesh (supports triangles & n-gon fan triangulation).
+  static ParsedStlMesh? parseObj(Uint8List bytes) {
+    if (bytes.length < 10) return null;
+    final text = String.fromCharCodes(bytes);
+    final vertices = <StlVec3>[];
+    final faceTriples = <(int, int, int)>[];
+
+    double minX = double.infinity, maxX = double.negativeInfinity;
+    double minY = double.infinity, maxY = double.negativeInfinity;
+    double minZ = double.infinity, maxZ = double.negativeInfinity;
+
+    for (final rawLine in text.split('\n')) {
+      final line = rawLine.trim();
+      if (line.startsWith('v ')) {
+        final parts = line.split(RegExp(r'\s+'));
+        if (parts.length >= 4) {
+          final x = double.tryParse(parts[1]);
+          final y = double.tryParse(parts[2]);
+          final z = double.tryParse(parts[3]);
+          if (x != null && y != null && z != null) {
+            vertices.add(StlVec3(x, y, z));
+            if (x < minX) minX = x;
+            if (x > maxX) maxX = x;
+            if (y < minY) minY = y;
+            if (y > maxY) maxY = y;
+            if (z < minZ) minZ = z;
+            if (z > maxZ) maxZ = z;
+          }
+        }
+      } else if (line.startsWith('f ')) {
+        final parts = line.split(RegExp(r'\s+')).skip(1).toList();
+        final indices = <int>[];
+        for (final token in parts) {
+          final rawIdx = int.tryParse(token.split('/').first);
+          if (rawIdx == null) continue;
+          final resolved = rawIdx < 0 ? vertices.length + rawIdx : rawIdx - 1;
+          if (resolved >= 0 && resolved < vertices.length) {
+            indices.add(resolved);
+          }
+        }
+        if (indices.length >= 3) {
+          for (var i = 1; i + 1 < indices.length; i++) {
+            faceTriples.add((indices[0], indices[i], indices[i + 1]));
+          }
+        }
+      }
+    }
+
+    if (vertices.isEmpty || faceTriples.isEmpty || !minX.isFinite) return null;
+
+    final step = math.max(1, (faceTriples.length / _maxRenderTriangles).ceil());
+    final rawTriangles = <StlTriangle>[];
+    for (var i = 0; i < faceTriples.length; i += step) {
+      final (a, b, c) = faceTriples[i];
+      // OBJ is typically Y-up (already matches our renderer's Y-up)
+      final v0 = vertices[a];
+      final v1 = vertices[b];
+      final v2 = vertices[c];
+      rawTriangles.add(
+        StlTriangle(
+          v0: v0,
+          v1: v1,
+          v2: v2,
+          normal: _computeNormal(v0, v1, v2),
+        ),
+      );
+    }
+
+    return _normalize(
+      rawTriangles: rawTriangles,
+      totalCount: faceTriples.length,
+      minX: minX,
+      maxX: maxX,
+      minY: minZ,
+      maxY: maxZ,
+      minZ: minY,
+      maxZ: maxY,
+      isBinary: false,
+    );
+  }
+
+  /// Generates a clean sample printable ASCII STL mesh (faceted rover chassis
+  /// shell: 128 × 84 × 46 mm) for instant Blender-revision demos & downloads.
+  static Uint8List buildSampleRoverStlBytes() {
+    final sb = StringBuffer('solid mmr_rover_chassis_v2\n');
+    void addQuad(
+      List<double> a,
+      List<double> b,
+      List<double> c,
+      List<double> d,
+    ) {
+      void tri(List<double> p0, List<double> p1, List<double> p2) {
+        sb.writeln('  facet normal 0 0 1');
+        sb.writeln('    outer loop');
+        sb.writeln('      vertex ${p0[0]} ${p0[1]} ${p0[2]}');
+        sb.writeln('      vertex ${p1[0]} ${p1[1]} ${p1[2]}');
+        sb.writeln('      vertex ${p2[0]} ${p2[1]} ${p2[2]}');
+        sb.writeln('    endloop');
+        sb.writeln('  endfacet');
+      }
+
+      tri(a, b, c);
+      tri(a, c, d);
+    }
+
+    void addBox(
+      double x0,
+      double y0,
+      double z0,
+      double x1,
+      double y1,
+      double z1,
+    ) {
+      // Bottom & top
+      addQuad([x0, y0, z0], [x1, y0, z0], [x1, y1, z0], [x0, y1, z0]);
+      addQuad([x0, y0, z1], [x0, y1, z1], [x1, y1, z1], [x1, y0, z1]);
+      // Front & back
+      addQuad([x0, y0, z0], [x0, y0, z1], [x1, y0, z1], [x1, y0, z0]);
+      addQuad([x0, y1, z0], [x1, y1, z0], [x1, y1, z1], [x0, y1, z1]);
+      // Left & right
+      addQuad([x0, y0, z0], [x0, y1, z0], [x0, y1, z1], [x0, y0, z1]);
+      addQuad([x1, y0, z0], [x1, y0, z1], [x1, y1, z1], [x1, y1, z0]);
+    }
+
+    // Main base deck (128 x 84 x 18 mm)
+    addBox(0, 0, 0, 128, 84, 18);
+    // Reinforced sensor turret housing (80 x 56 x 28 mm on top)
+    addBox(24, 14, 18, 104, 70, 46);
+    // Front camera visor block
+    addBox(104, 24, 22, 122, 60, 40);
+    // Wheel-arch reinforcement mounts
+    addBox(8, -4, 4, 34, 88, 22);
+    addBox(94, -4, 4, 120, 88, 22);
+
+    sb.writeln('endsolid mmr_rover_chassis_v2');
+    return Uint8List.fromList(sb.toString().codeUnits);
+  }
+
+  /// Generates placeholder Blender source header bytes for offline demo downloads.
+  static Uint8List buildDemoBlendBytes(String title) {
+    final text =
+        'BLENDER-v306\n# MMR Printing Apokon Studio — Demo Blender Project\n# Model: $title\n';
+    return Uint8List.fromList(text.codeUnits);
+  }
 
   static ParsedStlMesh? parse(Uint8List bytes) {
     if (bytes.length < 15) return null;

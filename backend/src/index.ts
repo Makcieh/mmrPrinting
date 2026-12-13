@@ -450,6 +450,8 @@ app.post('/api/designs', async (c) => {
     colorOption?: string;
     placement?: string;
     notes?: string;
+    deliveryMode?: string;
+    polishGoals?: string[];
   }>();
 
   if (!body.title?.trim()) {
@@ -458,32 +460,62 @@ app.post('/api/designs', async (c) => {
 
   const id = `des_${crypto.randomUUID().slice(0, 8)}`;
   const serviceType =
-    body.serviceType === 'tshirt_printing' ? 'tshirt_printing' : '3d_printing';
-  const is3d = serviceType === '3d_printing';
+    body.serviceType === 'design_polish'
+      ? 'design_polish'
+      : body.serviceType === 'tshirt_printing'
+        ? 'tshirt_printing'
+        : '3d_printing';
+  const isPolish = serviceType === 'design_polish';
+  const is3d = serviceType === '3d_printing' || isPolish;
+  const deliveryMode =
+    body.deliveryMode === 'digital_only' ? 'digital_only' : 'polish_and_print';
+  const polishGoalsJson = JSON.stringify(
+    Array.isArray(body.polishGoals) ? body.polishGoals : [],
+  );
 
   await c.env.DB.prepare(
     `INSERT INTO saved_designs (
       id, user_id, title, service_type, file_format, spec_summary, material_or_fabric,
-      dimensions_or_dpi, file_size_label, color_option, placement, notes, verified_label, verified_subtitle
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      dimensions_or_dpi, file_size_label, color_option, placement, notes,
+      verified_label, verified_subtitle, delivery_mode, polish_goals_json
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   )
     .bind(
       id,
       session?.sub ?? body.userId ?? 'usr_michael',
       body.title.trim(),
       serviceType,
-      body.fileFormat ?? (is3d ? 'STL' : 'PNG'),
+      body.fileFormat ?? (isPolish ? 'BLEND' : is3d ? 'STL' : 'PNG'),
       body.specSummary ??
-        (is3d ? 'STL · 96 × 72 × 84 mm' : 'PNG · 300 DPI · DTF Print'),
-      body.materialOrFabric ?? (is3d ? 'PLA+' : '100% Cotton'),
+        (isPolish
+          ? 'BLEND · Polish + 3D Print'
+          : is3d
+            ? 'STL · 96 × 72 × 84 mm'
+            : 'PNG · 300 DPI · DTF Print'),
+      body.materialOrFabric ??
+        (isPolish ? 'Blender Prep + PLA+' : is3d ? 'PLA+' : '100% Cotton'),
       body.dimensionsOrDpi ??
-        (is3d ? '96 × 72 × 84 mm' : '300 DPI · Transparent background'),
+        (isPolish
+          ? 'Blender scene · Studio prep queued'
+          : is3d
+            ? '96 × 72 × 84 mm'
+            : '300 DPI · Transparent background'),
       body.fileSizeLabel ?? '3.8 MB',
       body.colorOption ?? (is3d ? 'Ice Blue PLA' : 'Jet Black'),
       body.placement ?? (is3d ? null : 'Chest'),
       body.notes ?? '',
-      is3d ? 'Manifold mesh' : 'High-res artwork',
-      is3d ? 'Ready for slicing' : '300 DPI · Ready for print',
+      isPolish
+        ? 'Blender source (.blend)'
+        : is3d
+          ? 'Manifold mesh'
+          : 'High-res artwork',
+      isPolish
+        ? 'Apokon Studio refines & sends live 3D proof'
+        : is3d
+          ? 'Ready for slicing'
+          : '300 DPI · Ready for print',
+      deliveryMode,
+      polishGoalsJson,
     )
     .run();
 
@@ -576,6 +608,9 @@ app.post('/api/orders', async (c) => {
     quantity?: number;
     pricePhp?: number;
     initialMessage?: string;
+    deliveryMode?: string;
+    polishGoals?: string[];
+    customerFileName?: string;
   }>();
 
   if (!body.title?.trim()) {
@@ -587,18 +622,40 @@ app.post('/api/orders', async (c) => {
   const orderCode = `MMR-${numericCode}`;
   const quantity = Math.max(1, Math.round(body.quantity ?? 1));
   const serviceType =
-    body.serviceType === '3d_printing' ? '3d_printing' : 'tshirt_printing';
+    body.serviceType === 'design_polish'
+      ? 'design_polish'
+      : body.serviceType === '3d_printing'
+        ? '3d_printing'
+        : 'tshirt_printing';
+  const isPolish = serviceType === 'design_polish';
+  const deliveryMode =
+    body.deliveryMode === 'digital_only' ? 'digital_only' : 'polish_and_print';
+  const polishGoalsJson = JSON.stringify(
+    Array.isArray(body.polishGoals) ? body.polishGoals : [],
+  );
   const pricePhp = Math.round(
     body.pricePhp ??
-      (serviceType === '3d_printing' ? 299 * quantity : 349 * quantity),
+      (isPolish
+        ? deliveryMode === 'digital_only'
+          ? 350
+          : 549 * quantity
+        : serviceType === '3d_printing'
+          ? 299 * quantity
+          : 349 * quantity),
   );
   const customerName = session?.fullName ?? body.customerName ?? 'Michael A.';
+  const initialStatus = isPolish ? 'proof_review' : 'quoted';
+  const initialStatusLabel = isPolish ? 'Proof ready' : 'Quoted';
+  const initialEta = isPolish
+    ? 'Blender file received · Studio refining model'
+    : 'Awaiting studio quote review';
 
   await c.env.DB.prepare(
     `INSERT INTO orders (
       id, order_code, user_id, customer_name, customer_badge, title, service_type,
-      spec_summary, quantity, price_php, status, status_label, eta_or_note, pickup_code
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'quoted', 'Quoted', 'Awaiting studio quote review', ?)`,
+      spec_summary, quantity, price_php, status, status_label, eta_or_note, pickup_code,
+      delivery_mode, polish_goals_json, customer_file_name
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   )
     .bind(
       id,
@@ -611,20 +668,32 @@ app.post('/api/orders', async (c) => {
       body.specSummary ?? `${quantity}× Custom Print`,
       quantity,
       pricePhp,
+      initialStatus,
+      initialStatusLabel,
+      initialEta,
       `#${numericCode}`,
+      deliveryMode,
+      polishGoalsJson,
+      body.customerFileName ?? null,
     )
     .run();
 
   if (body.initialMessage?.trim()) {
     await c.env.DB.prepare(
-      `INSERT INTO order_messages (id, order_id, sender_role, sender_name, body)
-       VALUES (?, ?, 'customer', ?, ?)`,
+      `INSERT INTO order_messages (
+        id, order_id, sender_role, sender_name, body, card_kind,
+        proof_card_title, proof_card_subtitle, attachment_file_name
+      ) VALUES (?, ?, 'customer', ?, ?, ?, ?, ?, ?)`,
     )
       .bind(
         `msg_${crypto.randomUUID().slice(0, 8)}`,
         id,
         customerName,
         body.initialMessage.trim(),
+        isPolish ? 'blend_source' : null,
+        isPolish ? (body.customerFileName ?? `${body.title.trim()}.blend`) : null,
+        isPolish ? body.specSummary ?? deliveryMode : null,
+        body.customerFileName ?? null,
       )
       .run();
   }
@@ -633,6 +702,140 @@ app.post('/api/orders', async (c) => {
     .bind(id)
     .first();
   return c.json({ item: created }, 201);
+});
+
+// Stream customer .blend source, studio 3D revision (.stl/.obj), or final 3D model into R2
+app.put('/api/orders/:id/files/:kind', async (c) => {
+  const orderId = c.req.param('id');
+  const kind = c.req.param('kind');
+  if (kind !== 'source' && kind !== 'revision' && kind !== 'final') {
+    return c.json({ error: 'Invalid file kind. Expected source, revision, or final.' }, 400);
+  }
+  if (!c.req.raw.body) {
+    return c.json({ error: 'File stream body is required.' }, 400);
+  }
+
+  const contentType =
+    c.req.header('content-type') ?? 'application/octet-stream';
+  const rawName = c.req.header('x-file-name') ?? `${kind}.bin`;
+  const safeName = rawName.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 90);
+  const key = `orders/${orderId}/${kind}/${crypto.randomUUID().slice(0, 8)}-${safeName}`;
+
+  await c.env.DESIGN_BUCKET.put(key, c.req.raw.body, {
+    httpMetadata: { contentType },
+  });
+
+  if (kind === 'source') {
+    await c.env.DB.prepare(
+      `UPDATE orders SET customer_file_name = ?, customer_file_key = ?, updated_at = datetime('now') WHERE id = ?`,
+    )
+      .bind(safeName, key, orderId)
+      .run();
+  } else if (kind === 'revision') {
+    await c.env.DB.prepare(
+      `UPDATE orders
+       SET revised_file_name = ?, revised_file_key = ?,
+           revision_number = revision_number + 1,
+           proof_version = 'Rev v' || (revision_number + 1),
+           agreement_signed = 0,
+           status = 'proof_review', status_label = 'Proof ready',
+           updated_at = datetime('now')
+       WHERE id = ?`,
+    )
+      .bind(safeName, key, orderId)
+      .run();
+  } else {
+    await c.env.DB.prepare(
+      `UPDATE orders SET final_delivery_file_name = ?, final_delivery_file_key = ?, updated_at = datetime('now') WHERE id = ?`,
+    )
+      .bind(safeName, key, orderId)
+      .run();
+  }
+
+  return c.json({ ok: true, kind, key, fileName: safeName, fileUrl: `/api/files/${key}` });
+});
+
+app.post('/api/orders/:id/agreement', async (c) => {
+  const session = c.get('session');
+  const orderId = c.req.param('id');
+  const body = await c.req.json<{ note?: string; revisionNumber?: number }>();
+  const rev = typeof body.revisionNumber === 'number' ? body.revisionNumber : 1;
+
+  await c.env.DB.batch([
+    c.env.DB.prepare(
+      `UPDATE orders
+       SET agreement_signed = 1,
+           eta_or_note = 'Design agreed · Ready for final 3D delivery',
+           updated_at = datetime('now')
+       WHERE id = ?`,
+    ).bind(orderId),
+    c.env.DB.prepare(
+      'UPDATE order_messages SET proof_approved = 1 WHERE order_id = ? AND proof_card_title IS NOT NULL',
+    ).bind(orderId),
+    c.env.DB.prepare(
+      `INSERT INTO order_messages (
+        id, order_id, sender_role, sender_name, body,
+        card_kind, proof_card_title, proof_card_subtitle, proof_approved, revision_number
+      ) VALUES (?, ?, 'customer', ?, ?, 'agreement', ?, ?, 1, ?)`,
+    ).bind(
+      `msg_${crypto.randomUUID().slice(0, 8)}`,
+      orderId,
+      session?.fullName ?? 'Michael A.',
+      `Design Agreement confirmed for Rev v${rev}.${body.note ? ` Note: ${body.note}` : ''}`,
+      `Design Agreement Confirmed · Rev v${rev}`,
+      'Approved by customer · Ready for final 3D model delivery',
+      rev,
+    ),
+  ]);
+
+  const updated = await c.env.DB.prepare('SELECT * FROM orders WHERE id = ?')
+    .bind(orderId)
+    .first();
+  return c.json({ item: updated });
+});
+
+app.post('/api/orders/:id/deliver-model', async (c) => {
+  const orderId = c.req.param('id');
+  const body = await c.req.json<{
+    fileName?: string;
+    alsoStartPrinting?: boolean;
+  }>();
+  const fileName = body.fileName?.trim() || 'Final_3D_Model.stl';
+  const nextStatus = body.alsoStartPrinting ? 'printing' : 'completed';
+  const nextLabel = body.alsoStartPrinting ? 'Printing' : 'Picked up';
+  const nextEta = body.alsoStartPrinting
+    ? 'Final 3D model delivered · Queued for printing'
+    : 'Final 3D model delivered digitally';
+
+  await c.env.DB.batch([
+    c.env.DB.prepare(
+      `UPDATE orders
+       SET final_model_delivered = 1,
+           final_delivery_file_name = ?,
+           agreement_signed = 1,
+           status = ?, status_label = ?, eta_or_note = ?,
+           updated_at = datetime('now')
+       WHERE id = ?`,
+    ).bind(fileName, nextStatus, nextLabel, nextEta, orderId),
+    c.env.DB.prepare(
+      `INSERT INTO order_messages (
+        id, order_id, sender_role, sender_name, body,
+        card_kind, proof_card_title, proof_card_subtitle, proof_approved, attachment_file_name
+      ) VALUES (?, ?, 'studio', 'MMR Printing', ?, 'final_delivery', ?, ?, 1, ?)`,
+    ).bind(
+      `msg_${crypto.randomUUID().slice(0, 8)}`,
+      orderId,
+      `Your final print-ready 3D model (${fileName}) is ready! Download it directly below or inspect it in 3D.`,
+      `Final 3D Model Ready · ${fileName}`,
+      'Print-ready 3D delivery from Apokon Studio',
+      fileName,
+    ),
+  ]);
+
+  const updated = await c.env.DB.prepare('SELECT * FROM orders WHERE id = ?')
+    .bind(orderId)
+    .first();
+  return c.json({ item: updated });
 });
 
 app.patch('/api/orders/:id/status', async (c) => {

@@ -203,7 +203,7 @@ class _OrderStatusCard extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               AppMediaSlot(
-                icon: order.serviceType == PrintServiceType.threeDPrinting
+                icon: order.serviceType.is3dFamily
                     ? Icons.view_in_ar_outlined
                     : Icons.checkroom_outlined,
                 caption: order.title,
@@ -215,7 +215,19 @@ class _OrderStatusCard extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(order.title, style: AppTypography.h3),
+                    Wrap(
+                      spacing: AppSpacing.xs + 2,
+                      runSpacing: AppSpacing.xs,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Text(order.title, style: AppTypography.h3),
+                        if (order.isDesignPolish)
+                          const AppStatusBadge(
+                            label: '3D Polish',
+                            tone: AppBadgeTone.accent,
+                          ),
+                      ],
+                    ),
                     const SizedBox(height: 2),
                     Text(
                       '${order.orderCode} · ${order.specSummary} · ₱${order.pricePhp}',
@@ -278,21 +290,22 @@ class _OrderStatusCard extends StatelessWidget {
               ),
             ),
             const SizedBox(width: AppSpacing.sm),
-            Expanded(
-              child: AppButton(
-                label: 'Preview',
-                tone: AppButtonTone.secondary,
-                leadingIcon: Icons.visibility_outlined,
-                compact: true,
-                onPressed: () {
-                  final route =
-                      order.serviceType == PrintServiceType.threeDPrinting
-                          ? '/designs/des_wave/preview-3d'
-                          : '/designs/des_campus_tee/preview-tee';
-                  context.push(route);
-                },
+              Expanded(
+                child: AppButton(
+                  label: order.isDesignPolish ? 'Inspect 3D' : 'Preview',
+                  tone: AppButtonTone.secondary,
+                  leadingIcon: Icons.visibility_outlined,
+                  compact: true,
+                  onPressed: () {
+                    final route = order.revisedStlMesh != null
+                        ? '/orders/${order.id}/preview-3d'
+                        : (order.serviceType.is3dFamily
+                            ? '/designs/des_wave/preview-3d'
+                            : '/designs/des_campus_tee/preview-tee');
+                    context.push(route);
+                  },
+                ),
               ),
-            ),
           ],
         );
       case OrderStatus.quoted:
