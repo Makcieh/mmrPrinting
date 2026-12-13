@@ -56,7 +56,7 @@ class _SignInFormScreenState extends State<SignInFormScreen> {
       return;
     }
     setState(() => _isSubmitting = false);
-    context.go(store.isAdminMode ? '/admin/orders' : '/home');
+    context.go(store.isAdminMode ? '/admin/dashboard' : '/home');
   }
 
   Widget _buildFormContent(BuildContext context, MmrStore store) {
@@ -276,7 +276,7 @@ class _SignInFormScreenState extends State<SignInFormScreen> {
                               textAlign: TextAlign.center,
                               style: AppTypography.bodyMd.copyWith(
                                 color:
-                                    AppColors.surface.withValues(alpha: 0.9),
+                                    AppColors.onDark.withValues(alpha: 0.9),
                               ),
                             ),
                           ],
@@ -284,9 +284,9 @@ class _SignInFormScreenState extends State<SignInFormScreen> {
                       ),
                     ),
                     Container(
-                      decoration: const BoxDecoration(
+                      decoration: BoxDecoration(
                         color: AppColors.surface,
-                        borderRadius: BorderRadius.vertical(
+                        borderRadius: const BorderRadius.vertical(
                           top: Radius.circular(AppRadius.xl),
                         ),
                         boxShadow: AppShadows.overlay,

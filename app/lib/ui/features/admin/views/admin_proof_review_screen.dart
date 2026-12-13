@@ -16,9 +16,11 @@ import '../../../core/widgets/app_studio_visuals.dart';
 import 'admin_stage_header.dart';
 
 /// Screen 18: Admin — Proof Review (`Admin — Proof Review`)
-/// Supports both standard print proof review AND the full Blender 3D Design &
-/// Polish workflow: download customer `.blend` -> edit in Blender -> upload
-/// revised `.stl`/`.obj` proof -> chat & agreement -> deliver final 3D model.
+/// Strictly focused per service type:
+/// - T-Shirt Printing: ONLY Apparel mockup, customer artwork, and T-shirt pre-flight checks.
+/// - Standard 3D Printing: ONLY 3D model preview & 3D pre-flight checks.
+/// - 3D Design & Polish (.blend): ONLY 3D preview & sequentially gated Blender Studio Workflow.
+/// Enforces sequential stage completion + confirmation dialog before advancing to Printing.
 class AdminProofReviewScreen extends StatefulWidget {
   const AdminProofReviewScreen({super.key, required this.orderId});
   final String orderId;
@@ -34,18 +36,19 @@ class _AdminProofReviewScreenState extends State<AdminProofReviewScreen> {
   bool _approvedBanner = false;
   bool _uploadingRevision = false;
   bool _deliveringModel = false;
+  bool _blendDownloaded = false;
   double _yawDegrees = 35;
   double _pitchDegrees = 24;
 
   static const _checkLabelsTee = [
     'Resolution & bleed ≥ 300 DPI',
-    'Chest placement centered (8 cm below collar)',
-    'Black tee stock & white underbase ready',
+    'Chest / back placement aligned accurately',
+    'Shirt color stock & DTF/screen underbase ready',
   ];
 
   static const _checkLabels3d = [
-    'Watertight / manifold mesh verified in Blender',
-    'Wall thickness ≥ 1.6 mm & overhangs reinforced',
+    'Watertight / manifold 3D mesh verified',
+    'Wall thickness ≥ 1.6 mm & overhangs checked',
     'Scale & millimeter dimensions match customer brief',
   ];
 
@@ -69,6 +72,7 @@ class _AdminProofReviewScreenState extends State<AdminProofReviewScreen> {
       remoteUrl: order.customerFileUrl,
     );
     if (!context.mounted) return;
+    setState(() => _blendDownloaded = true);
     showAppToast(
       context,
       ok
@@ -166,18 +170,80 @@ class _AdminProofReviewScreenState extends State<AdminProofReviewScreen> {
     }
   }
 
+  Future<void> _confirmAndApproveProof(
+    BuildContext context,
+    MmrStore store,
+    PrintOrder order,
+  ) async {
+    final confirmed = await showAppConfirmDialog(
+      context,
+      icon: Icons.check_circle_outline,
+      title: 'Proceed to Printing stage?',
+      message:
+          'All pre-flight checks for ${order.orderCode} (${order.title}) are complete. Approve this proof and advance to Stage 2: Printing Queue?',
+      confirmLabel: 'Approve & proceed',
+      confirmTone: AppButtonTone.accent,
+    );
+    if (!confirmed || !context.mounted) return;
+
+    await store.updateOrderStatus(
+      order.id,
+      OrderStatus.printing,
+    );
+    if (!context.mounted) return;
+    setState(() => _approvedBanner = true);
+    showAppToast(
+      context,
+      '${order.orderCode} approved — Printing stage unlocked!',
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final store = MmrScope.of(context);
     final isWide = MediaQuery.sizeOf(context).width >= 860;
-    final order = store.getOrderById(widget.orderId) ?? store.allOrders.first;
+    final order = store.getOrderById(widget.orderId) ??
+        store.allOrders.firstOrNull;
+    if (order == null) {
+      return Scaffold(
+        body: Center(
+          child: AppButton(
+            label: 'Back to Admin orders',
+            expanded: false,
+            onPressed: () => context.go('/admin/orders'),
+          ),
+        ),
+      );
+    }
+
     final is3d = order.serviceType.is3dFamily;
+    final showBlenderWorkflow = order.hasBlenderWorkflow && is3d;
     final checkLabels = is3d ? _checkLabels3d : _checkLabelsTee;
+
+    final checks = List<bool>.generate(
+      checkLabels.length,
+      (i) => i < order.preflightChecks.length ? order.preflightChecks[i] : false,
+    );
+    final completedChecks = checks.where((c) => c).length;
+    final allPreflightDone = completedChecks == checkLabels.length;
+    final alreadyAdvanced =
+        order.status.stageIndex >= OrderStatus.printing.stageIndex;
+
+    // Sequential gating inside Blender Studio Workflow
+    final step1Done = _blendDownloaded || order.revisionNumber > 0 || order.finalModelDelivered;
+    final step2Done = order.revisionNumber > 0 || order.finalModelDelivered;
+    final step3Done = order.agreementSigned || order.finalModelDelivered;
 
     if (!_initialized) {
       _noteController = TextEditingController(text: order.proofNote);
       _initialized = true;
     }
+
+    final proofTitle = showBlenderWorkflow
+        ? '${order.title} — Blender 3D Polish'
+        : (is3d
+            ? '${order.title} — 3D Print Proof'
+            : '${order.title} — T-Shirt Print Proof');
 
     final previewCard = AppCard(
       child: Column(
@@ -189,12 +255,7 @@ class _AdminProofReviewScreenState extends State<AdminProofReviewScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      order.isDesignPolish
-                          ? '${order.title} — Blender Polish'
-                          : '${order.title} — Front Print',
-                      style: AppTypography.h3,
-                    ),
+                    Text(proofTitle, style: AppTypography.h3),
                     Text(
                       '${order.specSummary} · Qty ${order.quantity} · ₱${order.pricePhp}',
                       style: AppTypography.bodySm,
@@ -202,13 +263,18 @@ class _AdminProofReviewScreenState extends State<AdminProofReviewScreen> {
                   ],
                 ),
               ),
+              const SizedBox(width: AppSpacing.sm),
               AppStatusBadge(
                 label: order.finalModelDelivered
                     ? '3D model sent'
-                    : (order.agreementSigned
-                        ? 'Design agreed'
-                        : 'Needs review'),
-                tone: (order.finalModelDelivered || order.agreementSigned)
+                    : (alreadyAdvanced
+                        ? 'Proof approved'
+                        : (order.agreementSigned
+                            ? 'Design agreed'
+                            : 'Stage 1 · Review')),
+                tone: (order.finalModelDelivered ||
+                        alreadyAdvanced ||
+                        order.agreementSigned)
                     ? AppBadgeTone.success
                     : AppBadgeTone.warning,
               ),
@@ -219,7 +285,7 @@ class _AdminProofReviewScreenState extends State<AdminProofReviewScreen> {
             children: [
               Expanded(
                 child: AppFilterChip(
-                  label: is3d ? 'Studio 3D proof' : 'Studio mockup',
+                  label: is3d ? 'Studio 3D proof' : 'Apparel mockup',
                   selected: _previewTab == 'Studio mockup',
                   onTap: () => setState(() => _previewTab = 'Studio mockup'),
                 ),
@@ -227,9 +293,9 @@ class _AdminProofReviewScreenState extends State<AdminProofReviewScreen> {
               const SizedBox(width: AppSpacing.sm),
               Expanded(
                 child: AppFilterChip(
-                  label: order.customerFileName != null
+                  label: showBlenderWorkflow
                       ? 'Customer .blend'
-                      : 'Customer file',
+                      : (is3d ? 'Customer 3D file' : 'Customer artwork'),
                   selected: _previewTab == 'Customer file',
                   onTap: () => setState(() => _previewTab = 'Customer file'),
                 ),
@@ -240,9 +306,7 @@ class _AdminProofReviewScreenState extends State<AdminProofReviewScreen> {
           AnimatedSwitcher(
             duration: AppMotion.normal,
             switchInCurve: AppMotion.emphasized,
-            child: (is3d &&
-                    _previewTab == 'Customer file' &&
-                    order.customerFileName != null)
+            child: (showBlenderWorkflow && _previewTab == 'Customer file')
                 ? MmrVfxBackdrop(
                     key: const ValueKey('proof_blend_source'),
                     padding: const EdgeInsets.all(AppSpacing.xl),
@@ -274,11 +338,12 @@ class _AdminProofReviewScreenState extends State<AdminProofReviewScreen> {
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   Text(
-                                    order.customerFileName!,
+                                    order.customerFileName ??
+                                        '${order.title}.blend',
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     style: AppTypography.h3.copyWith(
-                                      color: AppColors.surface,
+                                      color: AppColors.onDark,
                                     ),
                                   ),
                                   Text(
@@ -305,7 +370,7 @@ class _AdminProofReviewScreenState extends State<AdminProofReviewScreen> {
                                     vertical: AppSpacing.xs,
                                   ),
                                   decoration: BoxDecoration(
-                                    color: AppColors.surface
+                                    color: AppColors.onDark
                                         .withValues(alpha: 0.12),
                                     borderRadius: AppRadius.brFull,
                                     border: Border.all(
@@ -316,7 +381,7 @@ class _AdminProofReviewScreenState extends State<AdminProofReviewScreen> {
                                   child: Text(
                                     g,
                                     style: AppTypography.labelSm.copyWith(
-                                      color: AppColors.surface,
+                                      color: AppColors.onDark,
                                       fontSize: 11,
                                     ),
                                   ),
@@ -326,7 +391,8 @@ class _AdminProofReviewScreenState extends State<AdminProofReviewScreen> {
                         ],
                         const SizedBox(height: AppSpacing.lg),
                         AppButton(
-                          label: 'Download ${order.customerFileName}',
+                          label:
+                              'Download ${order.customerFileName ?? 'source.blend'}',
                           tone: AppButtonTone.secondary,
                           leadingIcon: Icons.download_outlined,
                           onPressed: () =>
@@ -365,12 +431,37 @@ class _AdminProofReviewScreenState extends State<AdminProofReviewScreen> {
                       )
                     : ApparelMockupCanvas(
                         key: ValueKey('proof_tee_$_previewTab'),
-                        shirtColorName: _previewTab == 'Studio mockup'
-                            ? 'Jet Black'
-                            : 'Charcoal',
-                        placement: 'Chest',
-                        height: isWide ? 340 : 172,
-                        badgeText: '$_previewTab · ${order.proofVersion}',
+                        shirtColorName: order.specSummary
+                                .toLowerCase()
+                                .contains('white')
+                            ? 'Off-White'
+                            : (order.specSummary
+                                    .toLowerCase()
+                                    .contains('navy')
+                                ? 'Navy'
+                                : (order.specSummary
+                                        .toLowerCase()
+                                        .contains('charcoal')
+                                    ? 'Charcoal'
+                                    : 'Jet Black')),
+                        placement: order.specSummary
+                                .toLowerCase()
+                                .contains('back')
+                            ? 'Back'
+                            : (order.specSummary
+                                    .toLowerCase()
+                                    .contains('full')
+                                ? 'Full'
+                                : 'Chest'),
+                        side: order.specSummary.toLowerCase().contains('back')
+                            ? 'Back'
+                            : 'Front',
+                        height: isWide ? 340 : 186,
+                        badgeText: _previewTab == 'Customer file'
+                            ? (order.customerFileName ?? 'Customer artwork')
+                            : 'Apparel mockup · ${order.proofVersion}',
+                        artworkBytes: order.customerFileBytes,
+                        artworkUrl: order.customerFileUrl,
                       ),
           ),
           if (is3d && order.revisedStlMesh != null) ...[
@@ -389,13 +480,31 @@ class _AdminProofReviewScreenState extends State<AdminProofReviewScreen> {
                 ),
                 const SizedBox(width: AppSpacing.sm),
                 TextButton(
-                  onPressed: () => context.push('/orders/${order.id}/preview-3d'),
+                  onPressed: () =>
+                      context.push('/orders/${order.id}/preview-3d'),
                   style: TextButton.styleFrom(
                     padding: EdgeInsets.zero,
                     minimumSize: Size.zero,
                     tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                   ),
                   child: const Text('Full 3D view'),
+                ),
+              ],
+            ),
+          ],
+          if (!is3d) ...[
+            const SizedBox(height: AppSpacing.md),
+            Wrap(
+              spacing: AppSpacing.sm,
+              runSpacing: AppSpacing.xs,
+              children: [
+                const AppStatusBadge(
+                  label: 'T-Shirt / Apparel Print',
+                  tone: AppBadgeTone.accent,
+                ),
+                AppStatusBadge(
+                  label: order.customerFileName ?? '300 DPI Artwork',
+                  tone: AppBadgeTone.neutral,
                 ),
               ],
             ),
@@ -424,7 +533,7 @@ class _AdminProofReviewScreenState extends State<AdminProofReviewScreen> {
           ),
           const SizedBox(height: AppSpacing.xs),
           Text(
-            'Save the customer .blend file, polish it in Blender, send a live 3D proof for agreement, then deliver the final 3D model.',
+            'Complete each step in order: download the .blend file -> upload polished 3D revision -> confirm Design Agreement -> deliver final 3D model.',
             style: AppTypography.bodySm,
           ),
           const SizedBox(height: AppSpacing.md),
@@ -433,48 +542,56 @@ class _AdminProofReviewScreenState extends State<AdminProofReviewScreen> {
           _WorkflowStepTile(
             stepNumber: '1',
             title: 'Save customer file to edit in Blender',
-            subtitle:
-                order.customerFileName ?? '${order.title.replaceAll(' ', '_')}.blend',
-            done: true,
-            actionLabel: 'Download .blend',
+            subtitle: order.customerFileName ??
+                '${order.title.replaceAll(' ', '_')}.blend',
+            done: step1Done,
+            locked: false,
+            actionLabel: step1Done ? 'Re-download .blend' : 'Download .blend',
             actionIcon: Icons.download_outlined,
             onAction: () => _downloadCustomerSource(context, order),
           ),
           const Divider(height: AppSpacing.lg),
 
-          // Step 2: Upload revised .stl/.obj from Blender
+          // Step 2: Upload revised .stl/.obj from Blender (locked until Step 1 done)
           _WorkflowStepTile(
             stepNumber: '2',
             title: 'Upload edited 3D revision (.stl / .obj)',
-            subtitle: order.revisedFileName != null
-                ? 'Current: ${order.revisedFileName} (${order.proofVersion})'
-                : 'Export .stl from Blender & send to customer for live 3D inspection',
-            done: order.revisionNumber > 0,
+            subtitle: !step1Done
+                ? 'Complete Step 1 (Download .blend) first to unlock revision upload.'
+                : (order.revisedFileName != null
+                    ? 'Current: ${order.revisedFileName} (${order.proofVersion})'
+                    : 'Export .stl from Blender & send to customer for live 3D inspection'),
+            done: step2Done,
+            locked: !step1Done,
             actionLabel: _uploadingRevision
                 ? 'Uploading...'
                 : 'Upload 3D revision',
             actionIcon: Icons.upload_file_outlined,
-            onAction: _uploadingRevision
+            onAction: (!step1Done || _uploadingRevision)
                 ? null
                 : () => _uploadRevised3dProof(context, store, order),
           ),
           const Divider(height: AppSpacing.lg),
 
-          // Step 3: Talk with customer & Design Agreement
+          // Step 3: Talk with customer & Design Agreement (locked until Step 2 done)
           _WorkflowStepTile(
             stepNumber: '3',
             title: 'Customer chat & Design Agreement',
-            subtitle: order.agreementSigned
-                ? 'Customer approved Design Agreement (${order.proofVersion})'
-                : 'Awaiting customer agreement in Order Chat',
-            done: order.agreementSigned,
+            subtitle: !step2Done
+                ? 'Upload a 3D revision in Step 2 before finalizing Design Agreement.'
+                : (order.agreementSigned
+                    ? 'Customer approved Design Agreement (${order.proofVersion})'
+                    : 'Chat with customer & await agreement in Order Chat'),
+            done: step3Done,
+            locked: !step2Done,
             actionLabel: 'Open chat',
             actionIcon: Icons.chat_bubble_outline,
-            onAction: () => context.push('/chat/${order.id}'),
+            onAction:
+                !step2Done ? null : () => context.push('/chat/${order.id}'),
           ),
           const Divider(height: AppSpacing.lg),
 
-          // Step 4: Deliver final 3D model
+          // Step 4: Deliver final 3D model (locked until Step 2 revision uploaded)
           AppButton(
             label: _deliveringModel
                 ? 'Sending final 3D model...'
@@ -483,7 +600,7 @@ class _AdminProofReviewScreenState extends State<AdminProofReviewScreen> {
                     : 'Send final 3D model to customer'),
             tone: AppButtonTone.accent,
             leadingIcon: Icons.view_in_ar_outlined,
-            onPressed: _deliveringModel
+            onPressed: (!step2Done || _deliveringModel)
                 ? null
                 : () => _deliverFinalModel(context, store, order),
           ),
@@ -494,7 +611,8 @@ class _AdminProofReviewScreenState extends State<AdminProofReviewScreen> {
     final reviewControls = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (order.hasBlenderWorkflow || is3d) ...[
+        // STRICT SERVICE FOCUS: Blender workflow ONLY renders for Blender / 3D Polish orders!
+        if (showBlenderWorkflow) ...[
           blenderStudioPipelineCard,
           const SizedBox(height: AppSpacing.md),
         ],
@@ -502,19 +620,37 @@ class _AdminProofReviewScreenState extends State<AdminProofReviewScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('Pre-flight checks', style: AppTypography.h3),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      is3d ? '3D Pre-flight checks' : 'Apparel Pre-flight checks',
+                      style: AppTypography.h3,
+                    ),
+                  ),
+                  AppStatusBadge(
+                    label: '$completedChecks/${checkLabels.length} done',
+                    tone: allPreflightDone
+                        ? AppBadgeTone.success
+                        : AppBadgeTone.warning,
+                  ),
+                ],
+              ),
+              const SizedBox(height: AppSpacing.xs),
+              Text(
+                'Finish every check below before advancing to Stage 2 (Printing).',
+                style: AppTypography.bodySm,
+              ),
               const SizedBox(height: AppSpacing.sm),
               for (var i = 0; i < checkLabels.length; i++)
                 CheckboxListTile(
                   dense: true,
                   contentPadding: EdgeInsets.zero,
                   controlAffinity: ListTileControlAffinity.leading,
-                  value: i < order.preflightChecks.length
-                      ? order.preflightChecks[i]
-                      : false,
+                  value: checks[i],
                   title: Text(checkLabels[i], style: AppTypography.bodyMd),
                   onChanged: (checked) {
-                    final updated = List<bool>.from(order.preflightChecks);
+                    final updated = List<bool>.from(checks);
                     updated[i] = checked ?? false;
                     store.updateProofReviewState(
                       order.id,
@@ -524,7 +660,7 @@ class _AdminProofReviewScreenState extends State<AdminProofReviewScreen> {
                 ),
               const SizedBox(height: AppSpacing.sm),
               AppLabeledField(
-                label: 'Note to customer',
+                label: 'Proof note for customer',
                 child: TextField(
                   controller: _noteController,
                   maxLines: 3,
@@ -538,15 +674,15 @@ class _AdminProofReviewScreenState extends State<AdminProofReviewScreen> {
           ),
         ),
         const SizedBox(height: AppSpacing.md),
-        if (_approvedBanner || order.finalModelDelivered) ...[
+        if (_approvedBanner || alreadyAdvanced || order.finalModelDelivered) ...[
           AppInlineAlertBanner(
             message: order.finalModelDelivered
                 ? 'Final 3D model (${order.finalDeliveryFileName ?? 'model.stl'}) delivered to ${order.customerName}.'
-                : 'Proof sent & approved for printing.',
+                : 'Stage 1 complete — Proof approved for printing.',
             actionLabel: order.deliveryMode == DesignDeliveryMode.digitalOnly &&
                     order.finalModelDelivered
                 ? 'Open Chat'
-                : 'Open Printing',
+                : 'Proceed to Printing',
             onAction: () => order.deliveryMode ==
                         DesignDeliveryMode.digitalOnly &&
                     order.finalModelDelivered
@@ -555,41 +691,27 @@ class _AdminProofReviewScreenState extends State<AdminProofReviewScreen> {
           ),
           const SizedBox(height: AppSpacing.md),
         ],
-        Row(
-          children: [
-            Expanded(
-              child: AppButton(
-                label: 'Request fix',
-                tone: AppButtonTone.secondary,
-                leadingIcon: Icons.edit_note_outlined,
-                onPressed: () async {
-                  await store.sendMessage(
-                    order.id,
-                    'Hi ${order.customerName}, we have a note before finalizing your model: ${_noteController.text}',
-                    asStudio: true,
-                  );
-                  if (!context.mounted) return;
-                  showAppToast(context, 'Message sent to customer chat.');
-                },
-              ),
+        if (!allPreflightDone && !alreadyAdvanced) ...[
+          Padding(
+            padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+            child: Text(
+              'Complete all ${checkLabels.length} pre-flight checks ($completedChecks/${checkLabels.length}) to unlock Stage 2.',
+              style: AppTypography.bodySm.copyWith(color: AppColors.warning),
             ),
-            const SizedBox(width: AppSpacing.sm),
-            Expanded(
-              child: AppButton(
-                label: 'Approve proof',
-                tone: AppButtonTone.accent,
-                leadingIcon: Icons.check_circle_outline,
-                onPressed: () async {
-                  await store.updateOrderStatus(
-                    order.id,
-                    OrderStatus.printing,
-                  );
-                  if (!mounted) return;
-                  setState(() => _approvedBanner = true);
-                },
-              ),
-            ),
-          ],
+          ),
+        ],
+        // Clean single primary action ("Request fix" removed as requested)
+        AppButton(
+          label: alreadyAdvanced
+              ? 'Proof approved · Stage 1 complete'
+              : 'Approve proof & proceed to Printing',
+          tone: AppButtonTone.accent,
+          leadingIcon: alreadyAdvanced
+              ? Icons.verified_outlined
+              : Icons.check_circle_outline,
+          onPressed: (alreadyAdvanced || !allPreflightDone)
+              ? null
+              : () => _confirmAndApproveProof(context, store, order),
         ),
       ],
     );
@@ -600,7 +722,7 @@ class _AdminProofReviewScreenState extends State<AdminProofReviewScreen> {
           AdminStageHeader(
             title: 'Proof review',
             order: order,
-            stageLabel: 'Stage 2/4',
+            stageLabel: 'Stage 1/3',
             activeTab: 'proof',
           ),
           Expanded(
@@ -631,6 +753,7 @@ class _WorkflowStepTile extends StatelessWidget {
     required this.title,
     required this.subtitle,
     required this.done,
+    required this.locked,
     required this.actionLabel,
     required this.actionIcon,
     required this.onAction,
@@ -640,61 +763,75 @@ class _WorkflowStepTile extends StatelessWidget {
   final String title;
   final String subtitle;
   final bool done;
+  final bool locked;
   final String actionLabel;
   final IconData actionIcon;
   final VoidCallback? onAction;
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Container(
-              width: 24,
-              height: 24,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color: done ? AppColors.successSubtle : AppColors.accentSubtle,
-                shape: BoxShape.circle,
-                border: Border.all(
-                  color: done ? AppColors.success : AppColors.accent,
+    return Opacity(
+      opacity: locked ? 0.6 : 1.0,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                width: 24,
+                height: 24,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: done
+                      ? AppColors.successSubtle
+                      : (locked ? AppColors.disabledBg : AppColors.accentSubtle),
+                  shape: BoxShape.circle,
+                  border: Border.all(
+                    color: done
+                        ? AppColors.success
+                        : (locked ? AppColors.borderStrong : AppColors.accent),
+                  ),
+                ),
+                child: done
+                    ? Icon(Icons.check, size: 14, color: AppColors.success)
+                    : (locked
+                        ? Icon(
+                            Icons.lock_outline,
+                            size: 13,
+                            color: AppColors.disabledFg,
+                          )
+                        : Text(
+                            stepNumber,
+                            style: AppTypography.labelSm.copyWith(
+                              fontSize: 11,
+                              color: AppColors.accent,
+                            ),
+                          )),
+              ),
+              const SizedBox(width: AppSpacing.sm + 2),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(title, style: AppTypography.labelMd),
+                    const SizedBox(height: 2),
+                    Text(subtitle, style: AppTypography.bodySm),
+                  ],
                 ),
               ),
-              child: done
-                  ? const Icon(Icons.check, size: 14, color: AppColors.success)
-                  : Text(
-                      stepNumber,
-                      style: AppTypography.labelSm.copyWith(
-                        fontSize: 11,
-                        color: AppColors.accent,
-                      ),
-                    ),
-            ),
-            const SizedBox(width: AppSpacing.sm + 2),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(title, style: AppTypography.labelMd),
-                  const SizedBox(height: 2),
-                  Text(subtitle, style: AppTypography.bodySm),
-                ],
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: AppSpacing.sm),
-        AppButton(
-          label: actionLabel,
-          tone: AppButtonTone.secondary,
-          leadingIcon: actionIcon,
-          compact: true,
-          onPressed: onAction,
-        ),
-      ],
+            ],
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          AppButton(
+            label: actionLabel,
+            tone: AppButtonTone.secondary,
+            leadingIcon: locked ? Icons.lock_outline : actionIcon,
+            compact: true,
+            onPressed: locked ? null : onAction,
+          ),
+        ],
+      ),
     );
   }
 }

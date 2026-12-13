@@ -6,6 +6,7 @@ import '../../../../domain/models/models.dart';
 import '../../../core/layout/app_breakpoints.dart';
 import '../../../core/motion/app_motion_widgets.dart';
 import '../../../core/theme/app_tokens.dart';
+import '../../../core/widgets/ai_assistant_sheet.dart';
 import '../../../core/widgets/app_buttons.dart';
 import '../../../core/widgets/app_cards.dart';
 import '../../../core/widgets/app_dialogs.dart';
@@ -13,6 +14,8 @@ import '../../../core/widgets/app_inputs.dart';
 import '../../../core/widgets/app_studio_visuals.dart';
 import '../../../core/widgets/app_vfx_headers.dart';
 import '../../../core/widgets/backend_sync_sheet.dart';
+import '../../../core/widgets/social_promo_widgets.dart';
+import '../../../core/widgets/terms_conditions_sheet.dart';
 
 /// Screen 04: Customer Home (`Home — MMR Printing`)
 /// Adapts between Stitch stacked mobile flow (`< 840px`) and a 2-column
@@ -172,7 +175,7 @@ class HomeScreen extends StatelessWidget {
                         ),
                         AppStatusBadge.fromOrderStatus(activeOrder.status),
                         const SizedBox(width: AppSpacing.xs),
-                        const Icon(
+                        Icon(
                           Icons.chevron_right,
                           color: AppColors.secondary,
                         ),
@@ -238,6 +241,14 @@ class HomeScreen extends StatelessWidget {
               leadingIcon: Icons.folder_open_outlined,
               compact: true,
               onPressed: () => context.go('/designs'),
+            ),
+            const SizedBox(height: AppSpacing.sm),
+            AppButton(
+              label: 'Ask MMR AI Assistant',
+              tone: AppButtonTone.accent,
+              leadingIcon: Icons.auto_awesome,
+              compact: true,
+              onPressed: () => showMmrAiAssistantSheet(context),
             ),
           ],
         ),
@@ -364,7 +375,7 @@ class HomeScreen extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(width: AppSpacing.sm),
-                  const Icon(
+                  Icon(
                     Icons.arrow_forward,
                     size: 18,
                     color: AppColors.accent,
@@ -443,14 +454,14 @@ class HomeScreen extends StatelessWidget {
                             Text(
                               'Anime tees & Capstone 3D kits',
                               style: AppTypography.h3.copyWith(
-                                color: AppColors.surface,
+                                color: AppColors.onDark,
                               ),
                             ),
                             const SizedBox(height: AppSpacing.xs),
                             Text(
                               'Pick a print-ready design and order in taps.',
                               style: AppTypography.bodySm.copyWith(
-                                color: AppColors.surface.withValues(alpha: 0.78),
+                                color: AppColors.onDark.withValues(alpha: 0.78),
                               ),
                             ),
                           ],
@@ -566,7 +577,7 @@ class HomeScreen extends StatelessWidget {
                                 Text(
                                   'MMR Printing',
                                   style: AppTypography.labelMd.copyWith(
-                                    color: AppColors.surface,
+                                    color: AppColors.onDark,
                                     fontWeight: FontWeight.w600,
                                   ),
                                 ),
@@ -622,7 +633,13 @@ class HomeScreen extends StatelessWidget {
                           PopupMenuButton<String>(
                             tooltip: 'Account menu',
                             onSelected: (value) {
-                              if (value == 'sync') {
+                              if (value == 'theme') {
+                                store.toggleThemeMode();
+                              } else if (value == 'ai') {
+                                showMmrAiAssistantSheet(context);
+                              } else if (value == 'terms') {
+                                showTermsAndConditionsSheet(context);
+                              } else if (value == 'sync') {
                                 showBackendSyncSheet(context);
                               } else if (value == 'sign_up') {
                                 context.push('/sign-up');
@@ -634,6 +651,41 @@ class HomeScreen extends StatelessWidget {
                               }
                             },
                             itemBuilder: (context) => [
+                              PopupMenuItem(
+                                value: 'theme',
+                                child: ListTile(
+                                  dense: true,
+                                  contentPadding: EdgeInsets.zero,
+                                  leading: Icon(
+                                    store.isDarkMode
+                                        ? Icons.light_mode_outlined
+                                        : Icons.dark_mode_outlined,
+                                  ),
+                                  title: Text(
+                                    store.isDarkMode
+                                        ? 'Light Mode'
+                                        : 'Dark Mode',
+                                  ),
+                                ),
+                              ),
+                              const PopupMenuItem(
+                                value: 'ai',
+                                child: ListTile(
+                                  dense: true,
+                                  contentPadding: EdgeInsets.zero,
+                                  leading: Icon(Icons.auto_awesome),
+                                  title: Text('MMR AI Assistant'),
+                                ),
+                              ),
+                              const PopupMenuItem(
+                                value: 'terms',
+                                child: ListTile(
+                                  dense: true,
+                                  contentPadding: EdgeInsets.zero,
+                                  leading: Icon(Icons.description_outlined),
+                                  title: Text('Terms & Conditions'),
+                                ),
+                              ),
                               if (store.isGuest) ...[
                                 const PopupMenuItem(
                                   value: 'sign_up',
@@ -688,17 +740,17 @@ class HomeScreen extends StatelessWidget {
                               height: 36,
                               alignment: Alignment.center,
                               decoration: BoxDecoration(
-                                color: AppColors.surface.withValues(alpha: 0.15),
+                                color: AppColors.onDark.withValues(alpha: 0.15),
                                 shape: BoxShape.circle,
                                 border: Border.all(
                                   color:
-                                      AppColors.surface.withValues(alpha: 0.28),
+                                      AppColors.onDark.withValues(alpha: 0.28),
                                 ),
                               ),
                               child: Text(
                                 user?.initials ?? 'G',
                                 style: AppTypography.labelSm.copyWith(
-                                  color: AppColors.surface,
+                                  color: AppColors.onDark,
                                 ),
                               ),
                             ),
@@ -730,14 +782,14 @@ class HomeScreen extends StatelessWidget {
                                 Text(
                                   'What will you print today?',
                                   style: AppTypography.h1.copyWith(
-                                    color: AppColors.surface,
+                                    color: AppColors.onDark,
                                   ),
                                 ),
                                 const SizedBox(height: AppSpacing.xs),
                                 Text(
                                   'Custom 3D parts and apparel printed locally in Tagum.',
                                   style: AppTypography.bodyMd.copyWith(
-                                    color: AppColors.surface
+                                    color: AppColors.onDark
                                         .withValues(alpha: 0.85),
                                   ),
                                 ),
@@ -769,14 +821,14 @@ class HomeScreen extends StatelessWidget {
                       Text(
                         'What will you print today?',
                         style: AppTypography.h1.copyWith(
-                          color: AppColors.surface,
+                          color: AppColors.onDark,
                         ),
                       ),
                       const SizedBox(height: AppSpacing.xs),
                       Text(
                         'Custom 3D parts and apparel printed locally in Tagum.',
                         style: AppTypography.bodyMd.copyWith(
-                          color: AppColors.surface.withValues(alpha: 0.85),
+                          color: AppColors.onDark.withValues(alpha: 0.85),
                         ),
                       ),
                       const SizedBox(height: AppSpacing.lg),
@@ -796,8 +848,11 @@ class HomeScreen extends StatelessWidget {
             // Adaptive Main Dashboard Body
             AdaptivePageContainer(
               padding: AppBreakpoints.pagePadding(context),
-              child: isWide
-                  ? AdaptiveSplitPane(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (isWide)
+                    AdaptiveSplitPane(
                       breakpoint: 720,
                       primaryFlex: 7,
                       secondaryFlex: 5,
@@ -808,17 +863,28 @@ class HomeScreen extends StatelessWidget {
                           buildActiveOrderSection(),
                           const SizedBox(height: AppSpacing.lg),
                           buildQuickActionsCard(),
+                          const SizedBox(height: AppSpacing.lg),
+                          const SocialMediaPromoCard(),
                         ],
                       ),
                     )
-                  : Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        buildActiveOrderSection(),
-                        const SizedBox(height: AppSpacing.xl),
-                        buildServicesAndShopColumn(),
-                      ],
+                  else ...[
+                    buildActiveOrderSection(),
+                    const SizedBox(height: AppSpacing.xl),
+                    buildServicesAndShopColumn(),
+                    const SizedBox(height: AppSpacing.xl),
+                    const SocialMediaPromoCard(),
+                  ],
+                  const SizedBox(height: AppSpacing.lg),
+                  Center(
+                    child: TextButton.icon(
+                      onPressed: () => showTermsAndConditionsSheet(context),
+                      icon: const Icon(Icons.description_outlined, size: 15),
+                      label: const Text('MMR Printing Terms & Conditions'),
                     ),
+                  ),
+                ],
+              ),
             ),
           ],
         ),

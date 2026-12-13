@@ -7,6 +7,8 @@ import '../../../core/theme/app_tokens.dart';
 import '../../../core/widgets/app_buttons.dart';
 import '../../../core/widgets/app_cards.dart';
 import '../../../core/widgets/app_vfx_headers.dart';
+import '../../../core/widgets/social_promo_widgets.dart';
+import '../../../core/widgets/terms_conditions_sheet.dart';
 import 'auth_adaptive_shell.dart';
 
 /// Screen 01: Sign In Landing (`Sign In — MMR Printing`)
@@ -64,6 +66,32 @@ class WelcomeScreen extends StatelessWidget {
                   leadingIcon: Icons.person_add_alt_1_outlined,
                   onPressed: () => context.push('/sign-up'),
                 ),
+                const Divider(height: AppSpacing.xl),
+                const SocialMediaCompactRow(),
+                const SizedBox(height: AppSpacing.sm),
+                Wrap(
+                  alignment: WrapAlignment.center,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: AppSpacing.xs,
+                  runSpacing: AppSpacing.xs,
+                  children: [
+                    TextButton.icon(
+                      onPressed: () => showTermsAndConditionsSheet(context),
+                      icon: const Icon(Icons.description_outlined, size: 15),
+                      label: const Text('Terms & Conditions'),
+                    ),
+                    TextButton.icon(
+                      onPressed: store.toggleThemeMode,
+                      icon: Icon(
+                        store.isDarkMode
+                            ? Icons.light_mode_outlined
+                            : Icons.dark_mode_outlined,
+                        size: 15,
+                      ),
+                      label: Text(store.isDarkMode ? 'Light' : 'Dark'),
+                    ),
+                  ],
+                ),
               ],
             ),
           );
@@ -92,8 +120,17 @@ class WelcomeScreen extends StatelessWidget {
                           AppSpacing.sm,
                         ),
                         child: Row(
-                          mainAxisAlignment: MainAxisAlignment.end,
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
+                            MmrGlassIconButton(
+                              icon: store.isDarkMode
+                                  ? Icons.light_mode_outlined
+                                  : Icons.dark_mode_outlined,
+                              tooltip: store.isDarkMode
+                                  ? 'Switch to Light Mode'
+                                  : 'Switch to Dark Mode',
+                              onPressed: store.toggleThemeMode,
+                            ),
                             Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
@@ -155,7 +192,7 @@ class WelcomeScreen extends StatelessWidget {
                               child: Text(
                                 'Custom prints made in Tagum',
                                 style: AppTypography.h1.copyWith(
-                                  color: AppColors.surface,
+                                  color: AppColors.onDark,
                                 ),
                               ),
                             ),
@@ -166,7 +203,7 @@ class WelcomeScreen extends StatelessWidget {
                                 'Upload 3D models or custom tee artwork — preview files, request fast quotes, and track proofs locally.',
                                 style: AppTypography.bodyMd.copyWith(
                                   color:
-                                      AppColors.surface.withValues(alpha: 0.86),
+                                      AppColors.onDark.withValues(alpha: 0.86),
                                 ),
                               ),
                             ),
@@ -190,7 +227,7 @@ class WelcomeScreen extends StatelessWidget {
                                         context.go('/home');
                                       },
                                       style: TextButton.styleFrom(
-                                        foregroundColor: AppColors.surface,
+                                        foregroundColor: AppColors.onDark,
                                         padding: const EdgeInsets.symmetric(
                                           vertical: AppSpacing.md,
                                         ),
@@ -198,9 +235,23 @@ class WelcomeScreen extends StatelessWidget {
                                       child: Text(
                                         'Continue as Guest',
                                         style: AppTypography.labelMd.copyWith(
-                                          color: AppColors.surface,
+                                          color: AppColors.onDark,
                                           fontWeight: FontWeight.w600,
                                         ),
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(height: AppSpacing.sm),
+                                  const SocialMediaCompactRow(onDark: true),
+                                  const SizedBox(height: AppSpacing.xs),
+                                  TextButton(
+                                    onPressed: () =>
+                                        showTermsAndConditionsSheet(context),
+                                    child: Text(
+                                      'Terms & Conditions',
+                                      style: AppTypography.bodySm.copyWith(
+                                        color: AppColors.vfxIce,
+                                        decoration: TextDecoration.underline,
                                       ),
                                     ),
                                   ),

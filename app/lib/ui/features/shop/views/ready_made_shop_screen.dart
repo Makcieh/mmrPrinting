@@ -10,6 +10,7 @@ import '../../../core/widgets/app_cards.dart';
 import '../../../core/widgets/app_dialogs.dart';
 import '../../../core/widgets/app_studio_visuals.dart';
 import '../../../core/widgets/app_vfx_headers.dart';
+import '../../../core/widgets/social_promo_widgets.dart';
 
 /// Screen 06: Ready-Made Designs Shop (`Ready-Made Designs — MMR Printing`)
 /// Scales seamlessly from 2-column mobile grid to 3–4 column tablet/desktop
@@ -193,14 +194,14 @@ class _ReadyMadeShopScreenState extends State<ReadyMadeShopScreen> {
                             Text(
                               'Print-ready templates',
                               style: AppTypography.h3.copyWith(
-                                color: AppColors.surface,
+                                color: AppColors.onDark,
                               ),
                             ),
                             const SizedBox(height: 2),
                             Text(
                               'Pick a design, choose size or filament, and order in taps.',
                               style: AppTypography.bodySm.copyWith(
-                                color: AppColors.surface.withValues(alpha: 0.78),
+                                color: AppColors.onDark.withValues(alpha: 0.78),
                               ),
                             ),
                           ],
@@ -233,7 +234,7 @@ class _ReadyMadeShopScreenState extends State<ReadyMadeShopScreen> {
                   AppCard(
                     child: Column(
                       children: [
-                        const Icon(
+                        Icon(
                           Icons.inventory_2_outlined,
                           size: 32,
                           color: AppColors.secondary,
@@ -282,6 +283,8 @@ class _ReadyMadeShopScreenState extends State<ReadyMadeShopScreen> {
                       );
                     },
                   ),
+                const SizedBox(height: AppSpacing.xl),
+                const SocialMediaPromoCard(),
               ],
             ),
           ),
@@ -311,7 +314,7 @@ class _ReadyMadeShopScreenState extends State<ReadyMadeShopScreen> {
                         Text(
                           'Ready-made shop',
                           style: AppTypography.h3.copyWith(
-                            color: AppColors.surface,
+                            color: AppColors.onDark,
                           ),
                         ),
                         Text(
@@ -341,7 +344,7 @@ class _ReadyMadeShopScreenState extends State<ReadyMadeShopScreen> {
                       Expanded(child: buildCatalogBody()),
                       Container(
                         width: 310,
-                        decoration: const BoxDecoration(
+                        decoration: BoxDecoration(
                           color: AppColors.surface,
                           border:
                               Border(left: BorderSide(color: AppColors.border)),
@@ -452,7 +455,7 @@ class _ReadyMadeShopScreenState extends State<ReadyMadeShopScreen> {
                   : Container(
                       key: const ValueKey('checkout_bar'),
                       padding: const EdgeInsets.all(AppSpacing.lg),
-                      decoration: const BoxDecoration(
+                      decoration: BoxDecoration(
                         color: AppColors.surface,
                         border:
                             Border(top: BorderSide(color: AppColors.border)),
@@ -560,7 +563,7 @@ class _ProductCard extends StatelessWidget {
           const SizedBox(height: AppSpacing.xs),
           Row(
             children: [
-              const Icon(Icons.star, size: 13, color: AppColors.warning),
+              Icon(Icons.star, size: 13, color: AppColors.warning),
               const SizedBox(width: 2),
               Text(
                 '${product.rating} (${product.reviewCount})',
@@ -619,13 +622,13 @@ class _ProductCard extends StatelessWidget {
                       child: Container(
                         padding: const EdgeInsets.all(4),
                         decoration: BoxDecoration(
-                          color: AppColors.primary,
+                          color: AppColors.primaryActionBg,
                           borderRadius: AppRadius.brXs,
                         ),
                         child: const Icon(
                           Icons.add,
                           size: 14,
-                          color: AppColors.surface,
+                          color: AppColors.onDark,
                         ),
                       ),
                     ),

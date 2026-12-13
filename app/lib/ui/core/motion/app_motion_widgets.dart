@@ -3,10 +3,11 @@ import 'package:flutter/services.dart';
 
 import '../theme/app_tokens.dart';
 
-/// Shared-axis (horizontal) transition used for every route push/pop.
+/// Fluid Shared-Axis + Z-Depth transition used for every route push/pop.
 ///
-/// Incoming page slides 6% in from the trailing edge while fading in;
-/// the page underneath drifts 3% back and dims — reads as "forward" in the flow.
+/// Incoming screen glides 7% from the trailing edge with a subtle 0.96 -> 1.0
+/// elevation scale and crisp ease-out opacity; outgoing screen drifts 3.5%
+/// backward with a subtle scale-down to 0.975 for layered spatial continuity.
 Widget mmrSharedAxisTransition(
   BuildContext context,
   Animation<double> animation,
@@ -19,7 +20,7 @@ Widget mmrSharedAxisTransition(
 
   final incoming = CurvedAnimation(
     parent: animation,
-    curve: AppMotion.emphasized,
+    curve: AppMotion.screenCurve,
     reverseCurve: AppMotion.exit,
   );
   final outgoing = CurvedAnimation(
@@ -30,28 +31,34 @@ Widget mmrSharedAxisTransition(
   return SlideTransition(
     position: Tween<Offset>(
       begin: Offset.zero,
-      end: const Offset(-0.03, 0),
+      end: const Offset(-0.035, 0),
     ).animate(outgoing),
-    child: FadeTransition(
-      opacity: Tween<double>(begin: 1, end: 0.6).animate(outgoing),
-      child: SlideTransition(
-        position: Tween<Offset>(
-          begin: const Offset(0.06, 0),
-          end: Offset.zero,
-        ).animate(incoming),
-        child: FadeTransition(
-          opacity: CurvedAnimation(
-            parent: animation,
-            curve: const Interval(0.0, 0.7, curve: Curves.easeOut),
+    child: ScaleTransition(
+      scale: Tween<double>(begin: 1.0, end: 0.975).animate(outgoing),
+      child: FadeTransition(
+        opacity: Tween<double>(begin: 1.0, end: 0.55).animate(outgoing),
+        child: SlideTransition(
+          position: Tween<Offset>(
+            begin: const Offset(0.075, 0),
+            end: Offset.zero,
+          ).animate(incoming),
+          child: ScaleTransition(
+            scale: Tween<double>(begin: 0.965, end: 1.0).animate(incoming),
+            child: FadeTransition(
+              opacity: CurvedAnimation(
+                parent: animation,
+                curve: const Interval(0.0, 0.65, curve: Curves.easeOut),
+              ),
+              child: child,
+            ),
           ),
-          child: child,
         ),
       ),
     ),
   );
 }
 
-/// Applies [mmrSharedAxisTransition] to any MaterialPageRoute (e.g. shell tabs).
+/// Applies [mmrSharedAxisTransition] to any MaterialPageRoute.
 class MmrPageTransitionsBuilder extends PageTransitionsBuilder {
   const MmrPageTransitionsBuilder();
 
@@ -123,9 +130,6 @@ void selectionHaptic() => HapticFeedback.selectionClick();
 void commitHaptic() => HapticFeedback.lightImpact();
 
 /// Staggered entrance: fades and lifts content 12px into place.
-///
-/// Delay is encoded as an [Interval] inside a single controller (no Timers),
-/// so it's frame-driven, test-friendly, and cheap.
 class AppEntrance extends StatefulWidget {
   const AppEntrance({
     super.key,
@@ -202,17 +206,19 @@ class AnimatedProgressBar extends StatelessWidget {
     super.key,
     required this.value,
     this.height = 8,
-    this.color = AppColors.accent,
-    this.trackColor = AppColors.borderSubtle,
+    this.color,
+    this.trackColor,
   });
 
   final double value;
   final double height;
-  final Color color;
-  final Color trackColor;
+  final Color? color;
+  final Color? trackColor;
 
   @override
   Widget build(BuildContext context) {
+    final effectiveColor = color ?? AppColors.accent;
+    final effectiveTrack = trackColor ?? AppColors.borderSubtle;
     return TweenAnimationBuilder<double>(
       tween: Tween(begin: 0, end: value.clamp(0, 1)),
       duration: AppMotion.reduceMotion(context)
@@ -223,7 +229,7 @@ class AnimatedProgressBar extends StatelessWidget {
         return Container(
           height: height,
           decoration: BoxDecoration(
-            color: trackColor,
+            color: effectiveTrack,
             borderRadius: AppRadius.brFull,
           ),
           alignment: Alignment.centerLeft,
@@ -231,7 +237,7 @@ class AnimatedProgressBar extends StatelessWidget {
             widthFactor: v,
             child: Container(
               decoration: BoxDecoration(
-                color: color,
+                color: effectiveColor,
                 borderRadius: AppRadius.brFull,
               ),
             ),
@@ -242,10 +248,8 @@ class AnimatedProgressBar extends StatelessWidget {
   }
 }
 
-/// Cross-fades + lifts its child whenever [index] changes (bottom-nav tabs).
-///
-/// Keeps a single child instance (no duplicate GlobalKeys), unlike
-/// AnimatedSwitcher — safe to wrap a StatefulNavigationShell.
+/// Directional slide + subtle scale + fade transition whenever [index] changes
+/// (bottom-nav / sidebar tabs), keeping a single StatefulNavigationShell child.
 class FadeOnIndexChange extends StatefulWidget {
   const FadeOnIndexChange({
     super.key,
@@ -262,6 +266,8 @@ class FadeOnIndexChange extends StatefulWidget {
 
 class _FadeOnIndexChangeState extends State<FadeOnIndexChange>
     with SingleTickerProviderStateMixin {
+  int _direction = 1;
+
   late final AnimationController _controller = AnimationController(
     vsync: this,
     duration: AppMotion.normal,
@@ -272,6 +278,7 @@ class _FadeOnIndexChangeState extends State<FadeOnIndexChange>
   void didUpdateWidget(covariant FadeOnIndexChange oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.index != widget.index && !AppMotion.reduceMotion(context)) {
+      _direction = widget.index > oldWidget.index ? 1 : -1;
       _controller.forward(from: 0);
     }
   }
@@ -286,18 +293,24 @@ class _FadeOnIndexChangeState extends State<FadeOnIndexChange>
   Widget build(BuildContext context) {
     final curve = CurvedAnimation(
       parent: _controller,
-      curve: AppMotion.emphasized,
+      curve: AppMotion.screenCurve,
     );
     return AnimatedBuilder(
       animation: curve,
       child: widget.child,
-      builder: (context, child) => Opacity(
-        opacity: 0.35 + 0.65 * curve.value,
-        child: Transform.translate(
-          offset: Offset(0, (1 - curve.value) * 8),
-          child: child,
-        ),
-      ),
+      builder: (context, child) {
+        final t = curve.value;
+        final dx = (1 - t) * 18.0 * _direction;
+        final dy = (1 - t) * 5.0;
+        final scale = 0.988 + 0.012 * t;
+        return Opacity(
+          opacity: (0.2 + 0.8 * t).clamp(0.0, 1.0),
+          child: Transform.translate(
+            offset: Offset(dx, dy),
+            child: Transform.scale(scale: scale, child: child),
+          ),
+        );
+      },
     );
   }
 }

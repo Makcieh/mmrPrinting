@@ -338,7 +338,7 @@ class _AdminShopScreenState extends State<AdminShopScreen> {
                         Text(
                           'Ready-made shop',
                           style: AppTypography.h3.copyWith(
-                            color: AppColors.surface,
+                            color: AppColors.onDark,
                           ),
                         ),
                         Text(

@@ -6,11 +6,17 @@ import 'package:web/web.dart' as web;
 
 import 'design_file_picker.dart';
 
-Future<PickedDesignFile?> pickDesignFile({String? accept}) async {
+Future<PickedDesignFile?> pickDesignFile({
+  String? accept,
+  bool captureCamera = false,
+}) async {
   final completer = Completer<PickedDesignFile?>();
   final input = web.HTMLInputElement()
     ..type = 'file'
     ..accept = accept ?? DesignFilePicker.defaultAccept;
+  if (captureCamera) {
+    input.setAttribute('capture', 'environment');
+  }
 
   input.onchange = (web.Event _) {
     final files = input.files;

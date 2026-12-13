@@ -225,7 +225,7 @@ class Interactive3dModelCanvas extends StatelessWidget {
                       Text(
                         badgeText!,
                         style: AppTypography.labelSm.copyWith(
-                          color: AppColors.surface,
+                          color: AppColors.onDark,
                           fontSize: 10,
                         ),
                       ),
@@ -468,7 +468,7 @@ class _Cad3dPainter extends CustomPainter {
     faces.sort((a, b) => a.depth.compareTo(b.depth));
 
     final edgePaint = Paint()
-      ..color = AppColors.surface.withValues(alpha: stlMesh != null ? 0.22 : 0.34)
+      ..color = AppColors.onDark.withValues(alpha: stlMesh != null ? 0.22 : 0.34)
       ..style = PaintingStyle.stroke
       ..strokeWidth = stlMesh != null ? 0.7 : 1.0;
 
@@ -751,7 +751,7 @@ class _TeeMockupPainter extends CustomPainter {
 
     final outlineColor = isLightGarment
         ? AppColors.borderStrong
-        : AppColors.surface.withValues(alpha: 0.18);
+        : AppColors.onDark.withValues(alpha: 0.18);
     canvas.drawPath(
       teePath,
       Paint()

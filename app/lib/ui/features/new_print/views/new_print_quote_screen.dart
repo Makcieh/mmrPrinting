@@ -23,8 +23,10 @@ class NewPrintQuoteScreen extends StatefulWidget {
 
 class _NewPrintQuoteScreenState extends State<NewPrintQuoteScreen> {
   String _selectedAngle = 'Iso';
+  String _selectedTeeSide = 'Front';
 
   static const _angles = ['Iso', 'Front', 'Back', 'Top'];
+  static const _teeSides = ['Front', 'Back'];
 
   Future<void> _confirmSendQuote(
     BuildContext context,
@@ -60,15 +62,28 @@ class _NewPrintQuoteScreenState extends State<NewPrintQuoteScreen> {
   Widget build(BuildContext context) {
     final store = MmrScope.of(context);
     final draft = store.quoteDraft;
-    final design =
-        store.getDesignById(draft.selectedDesignId) ?? store.designs.first;
-    final isPolish = draft.serviceType == PrintServiceType.designPolish ||
-        design.serviceType == PrintServiceType.designPolish;
-    final is3d = design.is3d;
+    final matchingDesigns = store.designs.where((d) {
+      if (draft.serviceType == PrintServiceType.designPolish) {
+        return d.serviceType.is3dFamily;
+      }
+      return d.serviceType == draft.serviceType;
+    }).toList();
+    final design = store.getDesignById(draft.selectedDesignId) ??
+        matchingDesigns.firstOrNull;
+    final isPolish = draft.serviceType == PrintServiceType.designPolish;
+    final is3d = draft.serviceType.is3dFamily;
     final showBlendStudioCard =
-        (isPolish || design.isBlenderSource) && design.stlMesh == null;
+        isPolish && (design == null || design.stlMesh == null);
     final isDigitalOnly =
         isPolish && draft.deliveryMode == DesignDeliveryMode.digitalOnly;
+    final designTitle = design?.title ??
+        (isPolish
+            ? 'Custom Blender Model'
+            : (is3d ? 'Custom 3D Model' : 'Custom T-Shirt Print'));
+    final designFormat = design?.fileFormat ??
+        (isPolish ? 'BLEND' : (is3d ? 'STL' : 'PNG'));
+    final designSize = design?.fileSizeLabel ?? '3.8 MB';
+    final designSavedAgo = design?.savedAgoLabel ?? 'Ready for quote';
 
     final isWide = MediaQuery.sizeOf(context).width >= 860;
 
@@ -105,15 +120,15 @@ class _NewPrintQuoteScreenState extends State<NewPrintQuoteScreen> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              design.rawFileName ?? '${design.title}.blend',
+                              design?.rawFileName ?? '$designTitle.blend',
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: AppTypography.h3.copyWith(
-                                color: AppColors.surface,
+                                color: AppColors.onDark,
                               ),
                             ),
                             Text(
-                              'Blender Source · ${design.fileSizeLabel}',
+                              'Blender Source · $designSize',
                               style: AppTypography.bodySm.copyWith(
                                 color: AppColors.vfxIce,
                               ),
@@ -127,7 +142,7 @@ class _NewPrintQuoteScreenState extends State<NewPrintQuoteScreen> {
                   Text(
                     'Our studio will open your .blend file in Blender, apply your requested polish & fixes, and send a rotatable 3D revision right in Order Chat for your Design Agreement.',
                     style: AppTypography.bodySm.copyWith(
-                      color: AppColors.surface.withValues(alpha: 0.86),
+                      color: AppColors.onDark.withValues(alpha: 0.86),
                     ),
                   ),
                 ],
@@ -137,9 +152,12 @@ class _NewPrintQuoteScreenState extends State<NewPrintQuoteScreen> {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Text('Drag to rotate', style: AppTypography.bodySm),
+                Text(
+                  is3d ? '3D model view angle' : 'Apparel mockup view',
+                  style: AppTypography.bodySm,
+                ),
                 AppStatusBadge(
-                  label: _selectedAngle,
+                  label: is3d ? _selectedAngle : _selectedTeeSide,
                   tone: AppBadgeTone.accent,
                 ),
               ],
@@ -148,7 +166,7 @@ class _NewPrintQuoteScreenState extends State<NewPrintQuoteScreen> {
             if (is3d)
               Interactive3dModelCanvas(
                 filamentName: draft.filamentOrColor,
-                modelHint: design.title,
+                modelHint: designTitle,
                 yawDegrees: switch (_selectedAngle) {
                   'Front' => 0,
                   'Back' => 180,
@@ -157,35 +175,52 @@ class _NewPrintQuoteScreenState extends State<NewPrintQuoteScreen> {
                 },
                 pitchDegrees: _selectedAngle == 'Top' ? 72 : 24,
                 height: isWide ? 320 : 164,
-                badgeText: design.fileFormat,
-                stlMesh: design.stlMesh,
+                badgeText: designFormat,
+                stlMesh: design?.stlMesh,
               )
             else
               ApparelMockupCanvas(
                 shirtColorName: draft.filamentOrColor,
-                placement: draft.placement,
-                side: _selectedAngle == 'Back' ? 'Back' : 'Front',
+                placement: draft.placement.isEmpty ? 'Chest' : draft.placement,
+                side: _selectedTeeSide,
                 height: isWide ? 320 : 164,
-                badgeText: design.fileFormat,
-                artworkBytes: design.previewBytes,
-                artworkUrl: design.remoteFileUrl,
+                badgeText: designFormat,
+                artworkBytes: design?.previewBytes,
+                artworkUrl: design?.remoteFileUrl,
               ),
             const SizedBox(height: AppSpacing.md),
-            Row(
-              children: [
-                for (final angle in _angles) ...[
-                  Expanded(
-                    child: AppFilterChip(
-                      label: angle,
-                      selected: _selectedAngle == angle,
-                      onTap: () => setState(() => _selectedAngle = angle),
+            if (is3d)
+              Row(
+                children: [
+                  for (final angle in _angles) ...[
+                    Expanded(
+                      child: AppFilterChip(
+                        label: angle,
+                        selected: _selectedAngle == angle,
+                        onTap: () => setState(() => _selectedAngle = angle),
+                      ),
                     ),
-                  ),
-                  if (angle != _angles.last)
-                    const SizedBox(width: AppSpacing.xs + 2),
+                    if (angle != _angles.last)
+                      const SizedBox(width: AppSpacing.xs + 2),
+                  ],
                 ],
-              ],
-            ),
+              )
+            else
+              Row(
+                children: [
+                  for (final side in _teeSides) ...[
+                    Expanded(
+                      child: AppFilterChip(
+                        label: side,
+                        selected: _selectedTeeSide == side,
+                        onTap: () => setState(() => _selectedTeeSide = side),
+                      ),
+                    ),
+                    if (side != _teeSides.last)
+                      const SizedBox(width: AppSpacing.sm),
+                  ],
+                ],
+              ),
           ],
           const SizedBox(height: AppSpacing.lg),
           Row(
@@ -194,15 +229,15 @@ class _NewPrintQuoteScreenState extends State<NewPrintQuoteScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(design.title, style: AppTypography.h3),
+                    Text(designTitle, style: AppTypography.h3),
                     Text(
-                      '${design.fileFormat} · ${design.savedAgoLabel}',
+                      '$designFormat · $designSavedAgo',
                       style: AppTypography.bodySm,
                     ),
                   ],
                 ),
               ),
-              if (!showBlendStudioCard)
+              if (!showBlendStudioCard && design != null)
                 AppButton(
                   label: 'Full preview',
                   tone: AppButtonTone.secondary,
@@ -331,7 +366,7 @@ class _NewPrintQuoteScreenState extends State<NewPrintQuoteScreen> {
           label: 'Draft quote message',
           tone: AppButtonTone.accent,
           trailingIcon: Icons.arrow_forward,
-          onPressed: () => _confirmSendQuote(context, store, design.title),
+          onPressed: () => _confirmSendQuote(context, store, designTitle),
         ),
         const SizedBox(height: AppSpacing.sm),
         Center(

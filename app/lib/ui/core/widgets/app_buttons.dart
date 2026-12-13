@@ -43,16 +43,17 @@ class _AppButtonState extends State<AppButton> {
     BorderSide side = BorderSide.none;
 
     if (disabled) {
-      bg = AppColors.border;
-      fg = AppColors.secondary;
+      bg = AppColors.disabledBg;
+      fg = AppColors.disabledFg;
+      side = BorderSide(color: AppColors.border);
     } else {
       switch (widget.tone) {
         case AppButtonTone.primary:
-          bg = _hovered ? AppColors.primaryHover : AppColors.primary;
-          fg = AppColors.surface;
+          bg = _hovered ? AppColors.primaryActionHover : AppColors.primaryActionBg;
+          fg = AppColors.onDark;
         case AppButtonTone.accent:
-          bg = _hovered ? AppColors.accentHover : AppColors.accent;
-          fg = AppColors.surface;
+          bg = _hovered ? AppColors.accentSolidHover : AppColors.accentSolid;
+          fg = AppColors.onDark;
         case AppButtonTone.secondary:
           bg = _hovered ? AppColors.neutralBg : AppColors.surface;
           fg = AppColors.primary;
@@ -129,8 +130,8 @@ class _AppButtonState extends State<AppButton> {
               shadowColor: Colors.transparent,
               backgroundColor: bg,
               foregroundColor: fg,
-              disabledBackgroundColor: AppColors.border,
-              disabledForegroundColor: AppColors.secondary,
+              disabledBackgroundColor: AppColors.disabledBg,
+              disabledForegroundColor: AppColors.disabledFg,
               minimumSize: Size(0, widget.compact ? 38 : 46),
               padding: EdgeInsets.symmetric(
                 horizontal: widget.compact ? AppSpacing.md : AppSpacing.lg,
@@ -228,14 +229,14 @@ class _AppIconButtonState extends State<AppIconButton> {
                     padding: const EdgeInsets.symmetric(horizontal: 5),
                     alignment: Alignment.center,
                     decoration: BoxDecoration(
-                      color: AppColors.accent,
+                      color: AppColors.accentSolid,
                       borderRadius: AppRadius.brFull,
                       border: Border.all(color: AppColors.surface, width: 1.5),
                     ),
                     child: Text(
                       '${widget.badgeCount}',
                       style: AppTypography.labelSm.copyWith(
-                        color: AppColors.surface,
+                        color: AppColors.onDark,
                         fontSize: 10,
                         fontFeatures: AppTypography.tabular,
                       ),

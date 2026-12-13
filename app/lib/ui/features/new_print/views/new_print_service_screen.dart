@@ -152,7 +152,7 @@ class NewPrintServiceScreen extends StatelessWidget {
                         color: AppColors.accentSubtle,
                         borderRadius: AppRadius.brSm,
                       ),
-                      child: const Icon(
+                      child: Icon(
                         Icons.chat_outlined,
                         color: AppColors.accent,
                         size: 20,
@@ -171,7 +171,7 @@ class NewPrintServiceScreen extends StatelessWidget {
                         ],
                       ),
                     ),
-                    const Icon(
+                    Icon(
                       Icons.arrow_forward,
                       size: 18,
                       color: AppColors.secondary,

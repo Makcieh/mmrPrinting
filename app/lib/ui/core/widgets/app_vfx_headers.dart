@@ -13,7 +13,7 @@ class _FilmGrainPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final lightDot = Paint()..color = AppColors.surface.withValues(alpha: opacity);
+    final lightDot = Paint()..color = AppColors.onDark.withValues(alpha: opacity);
     final iceDot = Paint()
       ..color = AppColors.vfxIce.withValues(alpha: opacity * 0.85);
     final rng = math.Random(4207);
@@ -295,7 +295,7 @@ class MmrGlowingEmblem extends StatelessWidget {
                 alignment: Alignment.center,
                 child: Text(
                   'MMR',
-                  style: AppTypography.h2.copyWith(color: AppColors.surface),
+                  style: AppTypography.h2.copyWith(color: AppColors.onDark),
                 ),
               ),
             ),
@@ -355,19 +355,19 @@ class MmrGlassIconButton extends StatelessWidget {
             height: 38,
             decoration: BoxDecoration(
               color: active
-                  ? AppColors.surface
-                  : AppColors.surface.withValues(alpha: 0.14),
+                  ? AppColors.onDark
+                  : AppColors.onDark.withValues(alpha: 0.14),
               borderRadius: AppRadius.brSm,
               border: Border.all(
                 color: active
-                    ? AppColors.surface
-                    : AppColors.surface.withValues(alpha: 0.24),
+                    ? AppColors.onDark
+                    : AppColors.onDark.withValues(alpha: 0.24),
               ),
             ),
             child: Icon(
               icon,
               size: 20,
-              color: active ? AppColors.primary : AppColors.surface,
+              color: active ? AppColors.vfxAbyss : AppColors.onDark,
             ),
           ),
         ),
@@ -396,11 +396,11 @@ class MmrHeaderActionPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final bg = accent ? AppColors.accent : AppColors.surface;
-    final fg = accent ? AppColors.surface : AppColors.primary;
+    final bg = accent ? AppColors.accentSolid : AppColors.onDark;
+    final fg = accent ? AppColors.onDark : AppColors.vfxAbyss;
     final border = accent
         ? AppColors.vfxIce.withValues(alpha: 0.45)
-        : AppColors.surface;
+        : AppColors.onDark;
 
     return Pressable(
       enabled: onPressed != null,
@@ -443,13 +443,13 @@ class MmrHeaderActionPill extends StatelessWidget {
                     padding: const EdgeInsets.symmetric(horizontal: 5),
                     alignment: Alignment.center,
                     decoration: BoxDecoration(
-                      color: AppColors.surface,
+                      color: AppColors.onDark,
                       borderRadius: AppRadius.brFull,
                     ),
                     child: Text(
                       '$badgeCount',
                       style: AppTypography.labelSm.copyWith(
-                        color: AppColors.accent,
+                        color: AppColors.accentSolid,
                         fontSize: 10,
                         fontFeatures: AppTypography.tabular,
                       ),

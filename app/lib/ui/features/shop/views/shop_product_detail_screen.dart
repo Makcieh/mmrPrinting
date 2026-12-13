@@ -99,7 +99,7 @@ class _ShopProductDetailScreenState extends State<ShopProductDetailScreen> {
                           Text(
                             product.title,
                             style: AppTypography.h3.copyWith(
-                              color: AppColors.surface,
+                              color: AppColors.onDark,
                             ),
                           ),
                           Text(
@@ -256,7 +256,7 @@ class _ShopProductDetailScreenState extends State<ShopProductDetailScreen> {
                                   Text(
                                     'Tap to expand',
                                     style: AppTypography.labelSm.copyWith(
-                                      color: AppColors.surface,
+                                      color: AppColors.onDark,
                                       fontSize: 11,
                                     ),
                                   ),
@@ -349,7 +349,7 @@ class _ShopProductDetailScreenState extends State<ShopProductDetailScreen> {
             const SizedBox(height: AppSpacing.md),
             Row(
               children: [
-                const Icon(
+                Icon(
                   Icons.verified_outlined,
                   size: 16,
                   color: AppColors.success,
@@ -404,7 +404,7 @@ class _ShopProductDetailScreenState extends State<ShopProductDetailScreen> {
                 const SizedBox(height: AppSpacing.xs),
                 Row(
                   children: [
-                    const Icon(Icons.star, size: 16, color: AppColors.warning),
+                    Icon(Icons.star, size: 16, color: AppColors.warning),
                     const SizedBox(width: 4),
                     Text(
                       '${product.rating}',
@@ -664,7 +664,7 @@ class _ShopProductDetailScreenState extends State<ShopProductDetailScreen> {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: AppTypography.h3.copyWith(
-                            color: AppColors.surface,
+                            color: AppColors.onDark,
                           ),
                         ),
                         Text(

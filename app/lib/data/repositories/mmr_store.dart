@@ -1,10 +1,12 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:flutter/widgets.dart';
+import 'package:flutter/material.dart';
 
 import '../../domain/models/models.dart';
 import '../../domain/services/stl_mesh_parser.dart';
+import '../../ui/core/theme/app_tokens.dart';
 import '../services/cloudflare_api_client.dart';
 import '../services/platform_storage.dart';
 
@@ -30,14 +32,55 @@ class MmrStore extends ChangeNotifier {
     }
     if (_apiClient.isConfigured) {
       Future.microtask(syncWithBackend);
+      _startAutoRefreshLoop();
     }
   }
 
   static const _kTokenKey = 'mmr_session_token';
   static const _kUserKey = 'mmr_session_user';
   static const _kApiUrlKey = 'mmr_cloudflare_api_url';
+  static const _kThemeKey = 'mmr_theme_mode';
 
   final CloudflareApiClient _apiClient;
+  Timer? _autoRefreshTimer;
+  DateTime? _lastSyncedAt;
+  DateTime? get lastSyncedAt => _lastSyncedAt;
+
+  ThemeMode _themeMode = ThemeMode.light;
+  ThemeMode get themeMode => _themeMode;
+  bool get isDarkMode => _themeMode == ThemeMode.dark;
+
+  void setThemeMode(ThemeMode mode) {
+    if (_themeMode == mode) return;
+    _themeMode = mode;
+    AppColors.isDark = mode == ThemeMode.dark;
+    PlatformStorage.write(_kThemeKey, mode == ThemeMode.dark ? 'dark' : 'light');
+    notifyListeners();
+  }
+
+  void toggleThemeMode() {
+    setThemeMode(isDarkMode ? ThemeMode.light : ThemeMode.dark);
+  }
+
+  void _startAutoRefreshLoop() {
+    _autoRefreshTimer?.cancel();
+    if (!_apiClient.isConfigured) return;
+    _autoRefreshTimer = Timer.periodic(
+      const Duration(seconds: 15),
+      (_) {
+        if (!_isSyncing && _apiClient.isConfigured && hasRegisteredAccount) {
+          syncWithBackend(silent: true);
+        }
+      },
+    );
+  }
+
+  @override
+  void dispose() {
+    _autoRefreshTimer?.cancel();
+    _apiClient.dispose();
+    super.dispose();
+  }
 
   bool _isBackendConnected = false;
   bool get isBackendConnected => _isBackendConnected;
@@ -130,6 +173,14 @@ class MmrStore extends ChangeNotifier {
   // Session Restore & Live Cloudflare D1 Hydration
   // -------------------------------------------------------------------------
   void _restorePersistedState() {
+    final savedTheme = PlatformStorage.read(_kThemeKey);
+    if (savedTheme == 'dark') {
+      _themeMode = ThemeMode.dark;
+      AppColors.isDark = true;
+    } else {
+      _themeMode = ThemeMode.light;
+      AppColors.isDark = false;
+    }
     if (!_apiClient.isConfigured) {
       final savedUrl = PlatformStorage.read(_kApiUrlKey);
       if (savedUrl != null && savedUrl.trim().isNotEmpty) {
@@ -165,16 +216,16 @@ class MmrStore extends ChangeNotifier {
 
   /// Hydrates shop products, saved designs, orders, and chat threads from
   /// the Cloudflare Workers + D1 `/api/bootstrap` endpoint if configured.
-  Future<bool> syncWithBackend() async {
+  Future<bool> syncWithBackend({bool silent = false}) async {
     if (!_apiClient.isConfigured) {
       _isBackendConnected = false;
       _lastSyncMessage = 'Running in offline demo mode';
-      notifyListeners();
+      if (!silent) notifyListeners();
       return false;
     }
 
     _isSyncing = true;
-    notifyListeners();
+    if (!silent) notifyListeners();
 
     try {
       final data = await _apiClient.getJson('/api/bootstrap');
@@ -188,7 +239,7 @@ class MmrStore extends ChangeNotifier {
         _studioConfig = StudioConfig.fromApiJson(
           data['studioConfig'] as Map<String, dynamic>,
           resolveFileUrl: _apiClient.resolveFileUrl,
-        );
+        ).copyWith(gcashQrBytes: _studioConfig.gcashQrBytes);
       }
 
       if (data['shopProducts'] is List) {
@@ -211,14 +262,23 @@ class MmrStore extends ChangeNotifier {
         final activeUserId = _currentUser!.id;
 
         if (data['designs'] is List) {
+          final localDesignMap = {for (final d in _designs) d.id: d};
           final remoteDesigns = (data['designs'] as List)
               .whereType<Map<String, dynamic>>()
               .map((row) {
             final r2Key = row['r2_object_key'] as String?;
-            return SavedDesign.fromApiJson(
+            final remote = SavedDesign.fromApiJson(
               row,
               resolvedFileUrl: _apiClient.resolveFileUrl(r2Key),
             );
+            final local = localDesignMap[remote.id];
+            return local == null
+                ? remote
+                : remote.copyWith(
+                    previewBytes: local.previewBytes,
+                    rawFileBytes: local.rawFileBytes,
+                    stlMesh: local.stlMesh,
+                  );
           }).toList();
           _designs
             ..clear()
@@ -226,16 +286,26 @@ class MmrStore extends ChangeNotifier {
         }
 
         if (data['orders'] is List) {
+          final localOrderMap = {for (final o in _orders) o.id: o};
           final remoteOrders = (data['orders'] as List)
               .whereType<Map<String, dynamic>>()
-              .map(
-                (row) => PrintOrder.fromApiJson(
-                  row,
-                  currentUserId: activeUserId,
-                  resolveFileUrl: _apiClient.resolveFileUrl,
-                ),
-              )
-              .toList();
+              .map((row) {
+            final remote = PrintOrder.fromApiJson(
+              row,
+              currentUserId: activeUserId,
+              resolveFileUrl: _apiClient.resolveFileUrl,
+            );
+            final local = localOrderMap[remote.id];
+            return local == null
+                ? remote
+                : remote.copyWith(
+                    customerFileBytes: local.customerFileBytes,
+                    revisedFileBytes: local.revisedFileBytes,
+                    revisedStlMesh: local.revisedStlMesh,
+                    finalDeliveryBytes: local.finalDeliveryBytes,
+                    pickupProofBytes: local.pickupProofBytes,
+                  );
+          }).toList();
           _orders
             ..clear()
             ..addAll(remoteOrders);
@@ -255,6 +325,7 @@ class MmrStore extends ChangeNotifier {
       }
 
       _isBackendConnected = true;
+      _lastSyncedAt = DateTime.now();
       _lastSyncMessage = 'Synced live with Cloudflare D1';
       return true;
     } catch (e) {
@@ -265,6 +336,34 @@ class MmrStore extends ChangeNotifier {
       _isSyncing = false;
       notifyListeners();
     }
+  }
+
+  /// Lightweight live chat refresh for an active Order Chat screen.
+  Future<bool> syncOrderMessages(String orderId) async {
+    if (!_apiClient.isConfigured || !hasRegisteredAccount) return false;
+    try {
+      final res = await _apiClient.getJson('/api/orders/$orderId/messages');
+      final items = res?['items'];
+      if (items is List) {
+        final fetched = items
+            .whereType<Map<String, dynamic>>()
+            .map(OrderMessage.fromApiJson)
+            .toList();
+        final current = _messagesByOrder[orderId] ?? const [];
+        final changed = fetched.length != current.length ||
+            (fetched.isNotEmpty &&
+                current.isNotEmpty &&
+                (fetched.last.id != current.last.id ||
+                    fetched.last.proofApproved != current.last.proofApproved));
+        if (changed) {
+          _messagesByOrder[orderId] = fetched;
+          _lastSyncedAt = DateTime.now();
+          notifyListeners();
+          return true;
+        }
+      }
+    } catch (_) {}
+    return false;
   }
 
   /// Connects to a local (`http://127.0.0.1:8787`) or deployed Cloudflare Worker
@@ -465,6 +564,11 @@ class MmrStore extends ChangeNotifier {
           'contactPhone': next.contactPhone,
           'gcashAccountName': next.gcashAccountName,
           'gcashNumber': next.gcashNumber,
+          'facebookUrl': next.facebookUrl,
+          'instagramUrl': next.instagramUrl,
+          'tiktokUrl': next.tiktokUrl,
+          'messengerUrl': next.messengerUrl,
+          'socialHandle': next.socialHandle,
         });
         if (res?['studioConfig'] is Map<String, dynamic>) {
           _studioConfig = StudioConfig.fromApiJson(
@@ -584,11 +688,14 @@ class MmrStore extends ChangeNotifier {
             (serviceType.is3dFamily
                 ? _designs.where((d) => d.serviceType.is3dFamily).firstOrNull
                 : null);
-    _quoteDraft = _quoteDraft.copyWith(
+    _quoteDraft = QuoteDraft(
       serviceType: serviceType,
-      selectedDesignId: matchingDesign?.id ?? _quoteDraft.selectedDesignId,
+      selectedDesignId: matchingDesign?.id,
       filamentOrColor:
           serviceType.is3dFamily ? 'Ice Blue PLA' : 'Jet Black',
+      placement: serviceType.is3dFamily ? '' : 'Chest',
+      quantity: _quoteDraft.quantity,
+      notes: _quoteDraft.notes,
       deliveryMode:
           matchingDesign?.deliveryMode ?? _quoteDraft.deliveryMode,
       polishGoals: matchingDesign != null && matchingDesign.polishGoals.isNotEmpty
@@ -858,15 +965,19 @@ class MmrStore extends ChangeNotifier {
       assignedStation: is3d
           ? 'Bambu Lab P1S · Bay 02'
           : 'DTF Heat Press · Station A',
-      printSubstage: 'Slicing',
+      printSubstage: is3d ? 'Slicing' : 'Pre-Press',
       printProgressPct: 0,
       layerProgressLabel: isPolish
           ? 'In Blender studio refinement'
-          : 'Queued for studio review',
+          : (is3d
+              ? 'Queued for 3D slicing'
+              : 'Queued for apparel heat-press setup'),
       proofVersion: isPolish ? 'Source .blend' : 'Proof v1',
       proofNote: isPolish
           ? 'Customer requested: ${goals.join(', ')}. Download the .blend file, polish in Blender, and upload a revised .stl for live 3D review.'
-          : 'Awaiting studio pre-flight review.',
+          : (is3d
+              ? 'Awaiting 3D mesh manifold & filament verification.'
+              : 'Awaiting 300 DPI artwork & shirt placement verification.'),
       unreadCount: 1,
       lastActivityLabel: 'Just now',
       threadTag: isPolish ? '3D Polish (.blend)' : 'New quote',
@@ -979,6 +1090,7 @@ class MmrStore extends ChangeNotifier {
     final total = product.pricePhp * qty;
     final nextNum = 245 + _orders.length;
 
+    final is3dProduct = product.serviceType.is3dFamily;
     var order = PrintOrder(
       id: 'ord_0$nextNum',
       orderCode: 'MMR-0$nextNum',
@@ -993,9 +1105,16 @@ class MmrStore extends ChangeNotifier {
       status: OrderStatus.quoted,
       etaOrNote: 'Ready-made order received · Apokon pickup',
       pickupCode: '#0$nextNum',
-      assignedStation: product.serviceType.is3dFamily
+      assignedStation: is3dProduct
           ? 'Bambu Lab P1S · Bay 02'
           : 'DTF Heat Press · Station A',
+      printSubstage: is3dProduct ? 'Slicing' : 'Pre-Press',
+      layerProgressLabel: is3dProduct
+          ? 'Queued for 3D slicing'
+          : 'Queued for DTF heat press',
+      proofNote: is3dProduct
+          ? 'Ready-made 3D template verified for slicing.'
+          : 'Ready-made apparel template verified for DTF transfer.',
       unreadCount: 0,
       lastActivityLabel: 'Just now',
       threadTag: 'Ready-made',
@@ -1117,6 +1236,7 @@ class MmrStore extends ChangeNotifier {
 
   Future<PrintOrder> reorderExisting(PrintOrder source) async {
     final nextNum = 245 + _orders.length;
+    final is3d = source.serviceType.is3dFamily;
     var order = PrintOrder(
       id: 'ord_0$nextNum',
       orderCode: 'MMR-0$nextNum',
@@ -1131,6 +1251,25 @@ class MmrStore extends ChangeNotifier {
       status: OrderStatus.quoted,
       etaOrNote: 'Reorder requested · Confirming batch',
       pickupCode: '#0$nextNum',
+      paymentStatus: 'Pending payment',
+      assignedStation: is3d
+          ? 'Bambu Lab P1S · Bay 02'
+          : 'DTF Heat Press · Station A',
+      printSubstage: is3d ? 'Slicing' : 'Pre-Press',
+      printProgressPct: 0,
+      layerProgressLabel: is3d
+          ? 'Reorder queued for 3D slicing'
+          : 'Reorder queued for heat-press setup',
+      proofNote: is3d
+          ? 'Reorder of verified 3D model specs (${source.specSummary}).'
+          : 'Reorder of verified apparel print specs (${source.specSummary}).',
+      customerFileName: source.customerFileName,
+      customerFileUrl: source.customerFileUrl,
+      customerFileBytes: source.customerFileBytes,
+      revisedFileName: is3d ? source.revisedFileName : null,
+      revisedFileUrl: is3d ? source.revisedFileUrl : null,
+      revisedFileBytes: is3d ? source.revisedFileBytes : null,
+      revisedStlMesh: is3d ? source.revisedStlMesh : null,
       lastActivityLabel: 'Just now',
       threadTag: 'Reorder',
     );
@@ -1548,23 +1687,31 @@ class MmrStore extends ChangeNotifier {
   }) {
     final idx = _orders.indexWhere((o) => o.id == orderId);
     if (idx == -1) return;
+    final is3d = _orders[idx].serviceType.is3dFamily;
     final nextPct = switch (printSubstage) {
-      'Slicing' => 18,
-      'Printing' => 72,
-      'Cooling / QC' => 100,
+      'Slicing' || 'Pre-Press' => 20,
+      'Printing' || 'Pressing' => 72,
+      'Cooling / QC' || 'Curing / QC' => 100,
       _ => _orders[idx].printProgressPct,
     };
     final nextLayer = switch (printSubstage) {
-      'Slicing' => 'Preparing G-code & supports · 18%',
+      'Slicing' => 'Preparing G-code & supports · 20%',
       'Printing' => 'Layer 142 / 196 · Printing 72% · ~38m left',
       'Cooling / QC' => 'Layer 196 / 196 · Cooling & QC check · 100%',
+      'Pre-Press' => 'Artwork alignment & platen warm-up · 20%',
+      'Pressing' => 'DTF / Screen transfer heat pressing · 72%',
+      'Curing / QC' => 'Heat cured & garment inspection complete · 100%',
       _ => _orders[idx].layerProgressLabel,
     };
+    final effectiveLayer =
+        printSubstage != null
+            ? nextLayer
+            : (is3d ? _orders[idx].layerProgressLabel : _orders[idx].layerProgressLabel);
     _orders[idx] = _orders[idx].copyWith(
       assignedStation: assignedStation,
       printSubstage: printSubstage,
       printProgressPct: nextPct,
-      layerProgressLabel: nextLayer,
+      layerProgressLabel: effectiveLayer,
       qcChecks: qcChecks,
     );
     notifyListeners();
@@ -1575,11 +1722,229 @@ class MmrStore extends ChangeNotifier {
             'assignedStation': ?assignedStation,
             'printSubstage': ?printSubstage,
             'printProgressPct': nextPct,
-            'layerProgressLabel': nextLayer,
+            'layerProgressLabel': effectiveLayer,
             'qcChecks': ?qcChecks,
           })
           .ignore();
     }
+  }
+
+  // -------------------------------------------------------------------------
+  // Counter Release Verification (Payment Confirm, Pickup Photo Proof & QR)
+  // -------------------------------------------------------------------------
+  Future<void> updateOrderPaymentStatus(
+    String orderId,
+    String paymentStatus,
+  ) async {
+    final idx = _orders.indexWhere((o) => o.id == orderId);
+    if (idx == -1) return;
+    _orders[idx] = _orders[idx].copyWith(paymentStatus: paymentStatus);
+    notifyListeners();
+
+    if (_apiClient.isConfigured) {
+      try {
+        await _apiClient.patchJson('/api/orders/$orderId/payment', {
+          'paymentStatus': paymentStatus,
+        });
+      } catch (_) {}
+    }
+  }
+
+  Future<String?> uploadPickupPhotoProof(
+    String orderId, {
+    required Uint8List bytes,
+    required String fileName,
+    String contentType = 'image/jpeg',
+  }) async {
+    final idx = _orders.indexWhere((o) => o.id == orderId);
+    if (idx == -1) return 'Order not found.';
+    final current = _orders[idx];
+
+    String? remoteUrl;
+    if (_apiClient.isConfigured) {
+      try {
+        final upload = await _apiClient.putBinary(
+          '/api/orders/$orderId/files/pickup_proof',
+          bytes: bytes,
+          contentType: contentType,
+          fileName: fileName,
+        );
+        remoteUrl = _apiClient.resolveFileUrl(
+          upload?['fileUrl'] as String? ?? upload?['key'] as String?,
+        );
+      } on ApiException catch (e) {
+        return _extractApiError(e, 'Could not upload pickup photo proof.');
+      } catch (_) {}
+    }
+
+    final via = current.pickupQrVerified ? 'QR + Photo Proof' : 'Photo Proof';
+    _orders[idx] = current.copyWith(
+      pickupProofBytes: bytes,
+      pickupProofUrl: remoteUrl ?? current.pickupProofUrl,
+      pickupVerifiedVia: via,
+    );
+    notifyListeners();
+    return null;
+  }
+
+  Future<String?> verifyPickupQrAndRelease(
+    String orderId, {
+    String? scannedPayload,
+    bool completeRelease = false,
+  }) async {
+    final idx = _orders.indexWhere((o) => o.id == orderId);
+    if (idx == -1) return 'Order not found.';
+    final current = _orders[idx];
+
+    var qrVerified = current.pickupQrVerified;
+    if (scannedPayload != null && scannedPayload.trim().isNotEmpty) {
+      final raw = scannedPayload.trim().toUpperCase();
+      final matchesOrder = raw.contains(current.orderCode.toUpperCase()) ||
+          raw.contains(current.pickupCode.toUpperCase()) ||
+          raw == current.id.toUpperCase();
+      if (!matchesOrder) {
+        return 'QR code does not match ${current.orderCode} (${current.pickupCode}).';
+      }
+      if (!current.isPaid) {
+        return 'Order ${current.orderCode} is not paid yet (${current.paymentStatus}). Mark paid before releasing.';
+      }
+      qrVerified = true;
+    }
+
+    if (completeRelease && !current.isPaid) {
+      return 'Confirm payment as Paid before releasing this order.';
+    }
+
+    final via = (qrVerified && current.hasPickupPhotoProof)
+        ? 'QR + Photo Proof'
+        : (qrVerified
+            ? 'Paid QR Verified'
+            : (current.hasPickupPhotoProof ? 'Photo Proof' : 'Counter Verified'));
+
+    if (_apiClient.isConfigured) {
+      try {
+        await _apiClient.postJson('/api/orders/$orderId/verify-pickup', {
+          'scannedPayload': ?scannedPayload,
+          'completeRelease': completeRelease,
+          'verifiedVia': via,
+        });
+      } on ApiException catch (e) {
+        return _extractApiError(e, 'Pickup verification failed.');
+      } catch (_) {}
+    }
+
+    _orders[idx] = current.copyWith(
+      pickupQrVerified: qrVerified,
+      pickupVerifiedVia: via,
+      status: completeRelease ? OrderStatus.completed : current.status,
+      etaOrNote: completeRelease
+          ? 'Released ($via) · Apokon Studio'
+          : current.etaOrNote,
+      releasedAt: completeRelease ? DateTime.now().toIso8601String() : current.releasedAt,
+    );
+
+    if (completeRelease) {
+      final list = _messagesByOrder.putIfAbsent(orderId, () => []);
+      list.add(
+        OrderMessage(
+          id: 'msg_${DateTime.now().millisecondsSinceEpoch}',
+          orderId: orderId,
+          isFromStudio: true,
+          senderName: 'MMR Printing',
+          body:
+              'Order ${current.orderCode} verified ($via) and released at Apokon Studio. Thank you for printing with MMR Printing!',
+          timestampLabel: 'Now',
+        ),
+      );
+    }
+
+    notifyListeners();
+    return null;
+  }
+
+  // -------------------------------------------------------------------------
+  // MMR AI Studio Assistant (Cloudflare Worker / Gemini + Local Studio Brain)
+  // -------------------------------------------------------------------------
+  Future<String> askStudioAi(
+    String prompt, {
+    List<Map<String, String>> history = const [],
+  }) async {
+    final clean = prompt.trim();
+    if (clean.isEmpty) return 'Ask me anything about 3D printing, custom tees, Blender polish, or your orders!';
+
+    if (_apiClient.isConfigured) {
+      try {
+        final res = await _apiClient.postJson('/api/ai/assistant', {
+          'prompt': clean,
+          'history': history,
+        });
+        final reply = res?['reply'] as String?;
+        if (reply != null && reply.trim().isNotEmpty) {
+          return reply.trim();
+        }
+      } catch (_) {}
+    }
+
+    // Smart local studio intelligence fallback (always responsive offline & in tests)
+    final q = clean.toLowerCase();
+    final cfg = _studioConfig;
+    if (q.contains('price') ||
+        q.contains('cost') ||
+        q.contains('how much') ||
+        q.contains('rate') ||
+        q.contains('quote')) {
+      return 'Here are ${cfg.studioName} starting rates (${cfg.studioAddress}):\n'
+          '• Custom 3D Printing (STL/OBJ/3MF): starts at ₱279/unit (PLA+, PETG, Resin)\n'
+          '• Custom T-Shirt Printing (DTF / Screen Print): starts at ₱349/shirt (100% Cotton)\n'
+          '• 3D Design & Polish (.blend): ₱350 Digital 3D File Only, or ₱549 Polish + 3D Print\n'
+          '• Ready-Made Shop: ${_shopProducts.length} live designs ready to order!';
+    }
+    if (q.contains('blend') || q.contains('blender') || q.contains('polish') || q.contains('3d')) {
+      return 'For 3D Printing & Blender Polish:\n'
+          '• Upload .STL, .OBJ, or .3MF under 3D Printing for print-ready models (PLA+ for clean details, PETG for strong/heat-resistant parts).\n'
+          '• Have a .blend draft? Pick 3D Design & Polish — Apokon Studio refines your mesh in Blender, sends a live 3D proof in Order Chat for your agreement, and delivers the final 3D model!';
+    }
+    if (q.contains('shirt') || q.contains('tee') || q.contains('dtf') || q.contains('apparel')) {
+      return 'For Custom T-Shirt Printing:\n'
+          '• Upload a 300 DPI PNG with transparent background (or vector PDF).\n'
+          '• Choose Jet Black, Off-White, Charcoal, or Navy tees with Chest, Full Front, or Back placement.\n'
+          '• We always confirm your apparel mockup proof before heat pressing!';
+    }
+    if (q.contains('order') || q.contains('status') || q.contains('track') || q.contains('sales')) {
+      if (isAdminMode) {
+        final gross = _orders.fold<int>(0, (s, o) => s + o.pricePhp);
+        final paid = _orders.where((o) => o.isPaid).fold<int>(0, (s, o) => s + o.pricePhp);
+        return 'Admin Studio Snapshot:\n'
+            '• ${_orders.length} total orders · Gross ₱$gross · Verified Paid ₱$paid\n'
+            '• Open the Dashboard tab for detailed sales breakdowns, payment splits, and CSV export!';
+      }
+      if (customerOrders.isEmpty) {
+        return 'You have no active orders yet. Browse Ready-Made Shop or tap Print to request a custom quote!';
+      }
+      final lines = customerOrders
+          .take(3)
+          .map((o) => '• ${o.orderCode} (${o.title}): ${o.status.label} · ₱${o.pricePhp}')
+          .join('\n');
+      return 'Your latest orders:\n$lines\n\nOpen Orders to track live progress or show your Pickup Pass QR.';
+    }
+    if (q.contains('pay') || q.contains('gcash') || q.contains('pickup') || q.contains('hour') || q.contains('where')) {
+      return 'Studio Pickup & Payment:\n'
+          '• Location: ${cfg.studioAddress}\n'
+          '• Hours: ${cfg.studioHours}\n'
+          '• Phone: ${cfg.contactPhone}\n'
+          '• GCash: ${cfg.gcashAccountName} (${cfg.gcashNumber})\n'
+          'Show your Pickup Pass QR at the counter for instant Paid verification & release!';
+    }
+    if (q.contains('social') || q.contains('facebook') || q.contains('instagram') || q.contains('tiktok')) {
+      return 'Follow ${cfg.studioName} (${cfg.socialHandle}) for 3D print timelapses & custom tee drops!\n'
+          '• Facebook: ${cfg.facebookUrl}\n'
+          '• Instagram: ${cfg.instagramUrl}\n'
+          '• TikTok: ${cfg.tiktokUrl}';
+    }
+    return 'Hi! I\'m MMR AI for ${cfg.studioName} (${cfg.studioAddress}). Ask me about:\n'
+        '• 3D Printing & T-Shirt pricing or material tips\n'
+        '• Sending .blend files for Blender 3D Polish\n'
+        '• Checking your order status, GCash details, or Apokon pickup hours!';
   }
 
   Future<ShopProduct> publishShopProduct({
@@ -1824,7 +2189,7 @@ class MmrStore extends ChangeNotifier {
         shelfLocation: 'Shelf A1',
         paymentStatus: 'GCash pending',
         assignedStation: 'DTF Heat Press · Station A',
-        printSubstage: 'Slicing',
+        printSubstage: 'Pre-Press',
         printProgressPct: 0,
         layerProgressLabel: 'Waiting for proof confirmation',
         unreadCount: 1,

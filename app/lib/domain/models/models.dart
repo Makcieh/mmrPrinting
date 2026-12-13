@@ -412,6 +412,12 @@ class PrintOrder {
     this.finalDeliveryFileName,
     this.finalDeliveryUrl,
     this.finalDeliveryBytes,
+    this.pickupProofUrl,
+    this.pickupProofBytes,
+    this.pickupQrVerified = false,
+    this.pickupVerifiedVia,
+    this.releasedAt,
+    this.createdAtLabel = 'Today',
   });
 
   factory PrintOrder.fromApiJson(
@@ -485,6 +491,12 @@ class PrintOrder {
       finalDeliveryFileName: json['final_delivery_file_name'] as String?,
       finalDeliveryUrl:
           resolveFileUrl?.call(json['final_delivery_file_key'] as String?),
+      pickupProofUrl:
+          resolveFileUrl?.call(json['pickup_proof_key'] as String?),
+      pickupQrVerified: (json['pickup_qr_verified'] as num?)?.toInt() == 1,
+      pickupVerifiedVia: json['pickup_verified_via'] as String?,
+      releasedAt: json['released_at'] as String?,
+      createdAtLabel: (json['created_at'] as String?) ?? 'Today',
     );
   }
 
@@ -533,12 +545,34 @@ class PrintOrder {
   final String? finalDeliveryUrl;
   final Uint8List? finalDeliveryBytes;
 
+  // Counter release verification (pickup photo proof + paid QR verification)
+  final String? pickupProofUrl;
+  final Uint8List? pickupProofBytes;
+  final bool pickupQrVerified;
+  final String? pickupVerifiedVia;
+  final String? releasedAt;
+  final String createdAtLabel;
+
   bool get isDesignPolish => serviceType == PrintServiceType.designPolish;
+
+  /// Strictly true ONLY for 3D Blender Design & Polish orders (or 3D orders
+  /// carrying a `.blend` project) — never true for T-shirt / Apparel prints.
   bool get hasBlenderWorkflow =>
       isDesignPolish ||
-      customerFileName != null ||
-      revisedFileName != null ||
-      finalModelDelivered;
+      (serviceType == PrintServiceType.threeDPrinting &&
+          ((customerFileName?.toLowerCase().endsWith('.blend') ?? false) ||
+              revisedFileName != null ||
+              finalModelDelivered));
+
+  bool get isPaid => paymentStatus.toLowerCase().contains('paid');
+  bool get hasPickupPhotoProof =>
+      pickupProofBytes != null ||
+      (pickupProofUrl != null && pickupProofUrl!.isNotEmpty);
+  bool get hasReleaseVerification => pickupQrVerified || hasPickupPhotoProof;
+
+  /// Verifiable QR payload printed on the customer's Apokon Pickup Pass.
+  String get qrVerificationPayload =>
+      'MMR-VERIFY|$orderCode|$pickupCode|${isPaid ? 'PAID' : 'UNPAID'}';
 
   PrintOrder copyWith({
     OrderStatus? status,
@@ -570,6 +604,12 @@ class PrintOrder {
     String? finalDeliveryFileName,
     String? finalDeliveryUrl,
     Uint8List? finalDeliveryBytes,
+    String? pickupProofUrl,
+    Uint8List? pickupProofBytes,
+    bool? pickupQrVerified,
+    String? pickupVerifiedVia,
+    String? releasedAt,
+    String? createdAtLabel,
   }) {
     return PrintOrder(
       id: id,
@@ -615,6 +655,12 @@ class PrintOrder {
           finalDeliveryFileName ?? this.finalDeliveryFileName,
       finalDeliveryUrl: finalDeliveryUrl ?? this.finalDeliveryUrl,
       finalDeliveryBytes: finalDeliveryBytes ?? this.finalDeliveryBytes,
+      pickupProofUrl: pickupProofUrl ?? this.pickupProofUrl,
+      pickupProofBytes: pickupProofBytes ?? this.pickupProofBytes,
+      pickupQrVerified: pickupQrVerified ?? this.pickupQrVerified,
+      pickupVerifiedVia: pickupVerifiedVia ?? this.pickupVerifiedVia,
+      releasedAt: releasedAt ?? this.releasedAt,
+      createdAtLabel: createdAtLabel ?? this.createdAtLabel,
     );
   }
 }
@@ -675,6 +721,11 @@ class StudioConfig {
     this.gcashNumber = '0917 842 1904',
     this.gcashQrUrl,
     this.gcashQrBytes,
+    this.facebookUrl = 'https://facebook.com/mmrprintingtagum',
+    this.instagramUrl = 'https://instagram.com/mmrprinting.tagum',
+    this.tiktokUrl = 'https://tiktok.com/@mmrprintingtagum',
+    this.messengerUrl = 'https://m.me/mmrprintingtagum',
+    this.socialHandle = '@mmrprinting.tagum',
   });
 
   factory StudioConfig.fromApiJson(
@@ -691,6 +742,16 @@ class StudioConfig {
           (json['gcashAccountName'] as String?) ?? 'MMR PRINTING TAGUM',
       gcashNumber: (json['gcashNumber'] as String?) ?? '0917 842 1904',
       gcashQrUrl: resolveFileUrl?.call(json['gcashQrUrl'] as String?),
+      facebookUrl: (json['facebookUrl'] as String?) ??
+          'https://facebook.com/mmrprintingtagum',
+      instagramUrl: (json['instagramUrl'] as String?) ??
+          'https://instagram.com/mmrprinting.tagum',
+      tiktokUrl: (json['tiktokUrl'] as String?) ??
+          'https://tiktok.com/@mmrprintingtagum',
+      messengerUrl: (json['messengerUrl'] as String?) ??
+          'https://m.me/mmrprintingtagum',
+      socialHandle:
+          (json['socialHandle'] as String?) ?? '@mmrprinting.tagum',
     );
   }
 
@@ -702,6 +763,11 @@ class StudioConfig {
   final String gcashNumber;
   final String? gcashQrUrl;
   final Uint8List? gcashQrBytes;
+  final String facebookUrl;
+  final String instagramUrl;
+  final String tiktokUrl;
+  final String messengerUrl;
+  final String socialHandle;
 
   StudioConfig copyWith({
     String? studioName,
@@ -712,6 +778,11 @@ class StudioConfig {
     String? gcashNumber,
     String? gcashQrUrl,
     Uint8List? gcashQrBytes,
+    String? facebookUrl,
+    String? instagramUrl,
+    String? tiktokUrl,
+    String? messengerUrl,
+    String? socialHandle,
   }) {
     return StudioConfig(
       studioName: studioName ?? this.studioName,
@@ -722,6 +793,11 @@ class StudioConfig {
       gcashNumber: gcashNumber ?? this.gcashNumber,
       gcashQrUrl: gcashQrUrl ?? this.gcashQrUrl,
       gcashQrBytes: gcashQrBytes ?? this.gcashQrBytes,
+      facebookUrl: facebookUrl ?? this.facebookUrl,
+      instagramUrl: instagramUrl ?? this.instagramUrl,
+      tiktokUrl: tiktokUrl ?? this.tiktokUrl,
+      messengerUrl: messengerUrl ?? this.messengerUrl,
+      socialHandle: socialHandle ?? this.socialHandle,
     );
   }
 }

@@ -14,6 +14,7 @@ type WorkerEnv = Omit<Env, 'APP_ENV'> & {
   APP_ENV: string;
   DESIGN_BUCKET?: R2Bucket;
   SESSION_SECRET?: string;
+  GEMINI_API_KEY?: string;
 };
 
 async function storeBinaryFile(
@@ -109,6 +110,11 @@ interface StudioSettingsRow {
   gcash_account_name: string;
   gcash_number: string;
   gcash_qr_key: string | null;
+  facebook_url?: string | null;
+  instagram_url?: string | null;
+  tiktok_url?: string | null;
+  messenger_url?: string | null;
+  social_handle?: string | null;
 }
 
 async function getStudioConfig(db: D1Database) {
@@ -125,6 +131,11 @@ async function getStudioConfig(db: D1Database) {
     gcashAccountName: row?.gcash_account_name ?? 'MMR PRINTING TAGUM',
     gcashNumber: row?.gcash_number ?? '0917 842 1904',
     gcashQrUrl: qrKey ? `/api/files/${qrKey}` : null,
+    facebookUrl: row?.facebook_url ?? 'https://facebook.com/mmrprintingtagum',
+    instagramUrl: row?.instagram_url ?? 'https://instagram.com/mmrprinting.tagum',
+    tiktokUrl: row?.tiktok_url ?? 'https://tiktok.com/@mmrprintingtagum',
+    messengerUrl: row?.messenger_url ?? 'https://m.me/mmrprintingtagum',
+    socialHandle: row?.social_handle ?? '@mmrprinting.tagum',
   };
 }
 
@@ -393,14 +404,20 @@ app.put('/api/admin/studio/config', async (c) => {
     contactPhone?: string;
     gcashAccountName?: string;
     gcashNumber?: string;
+    facebookUrl?: string;
+    instagramUrl?: string;
+    tiktokUrl?: string;
+    messengerUrl?: string;
+    socialHandle?: string;
   }>();
 
   const current = await getStudioConfig(c.env.DB);
   await c.env.DB.prepare(
     `INSERT INTO studio_settings (
       id, studio_name, studio_address, studio_hours, contact_phone,
-      gcash_account_name, gcash_number, updated_at
-    ) VALUES ('default', ?, ?, ?, ?, ?, ?, datetime('now'))
+      gcash_account_name, gcash_number, facebook_url, instagram_url,
+      tiktok_url, messenger_url, social_handle, updated_at
+    ) VALUES ('default', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
     ON CONFLICT(id) DO UPDATE SET
       studio_name = excluded.studio_name,
       studio_address = excluded.studio_address,
@@ -408,6 +425,11 @@ app.put('/api/admin/studio/config', async (c) => {
       contact_phone = excluded.contact_phone,
       gcash_account_name = excluded.gcash_account_name,
       gcash_number = excluded.gcash_number,
+      facebook_url = excluded.facebook_url,
+      instagram_url = excluded.instagram_url,
+      tiktok_url = excluded.tiktok_url,
+      messenger_url = excluded.messenger_url,
+      social_handle = excluded.social_handle,
       updated_at = datetime('now')`,
   )
     .bind(
@@ -417,6 +439,11 @@ app.put('/api/admin/studio/config', async (c) => {
       body.contactPhone?.trim() || current.contactPhone,
       body.gcashAccountName?.trim() || current.gcashAccountName,
       body.gcashNumber?.trim() || current.gcashNumber,
+      body.facebookUrl?.trim() || current.facebookUrl,
+      body.instagramUrl?.trim() || current.instagramUrl,
+      body.tiktokUrl?.trim() || current.tiktokUrl,
+      body.messengerUrl?.trim() || current.messengerUrl,
+      body.socialHandle?.trim() || current.socialHandle,
     )
     .run();
 
@@ -639,12 +666,14 @@ app.post('/api/shop/checkout', async (c) => {
   const userId = session?.sub ?? 'usr_michael';
   const customerName = session?.fullName ?? body.customerName ?? 'Michael A.';
 
+  const is3dShop = firstProduct.service_type === '3d_printing';
   await c.env.DB.batch([
     c.env.DB.prepare(
       `INSERT INTO orders (
         id, order_code, user_id, customer_name, customer_badge, title, service_type,
-        spec_summary, quantity, price_php, status, status_label, eta_or_note, pickup_code
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'quoted', 'Quoted', 'Ready-made order received · Apokon pickup', ?)`,
+        spec_summary, quantity, price_php, status, status_label, eta_or_note, pickup_code,
+        assigned_station, print_substage, layer_progress_label, proof_note
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'quoted', 'Quoted', 'Ready-made order received · Apokon pickup', ?, ?, ?, ?, ?)`,
     ).bind(
       id,
       orderCode,
@@ -657,6 +686,12 @@ app.post('/api/shop/checkout', async (c) => {
       totalQty,
       totalPhp,
       `#${numericCode}`,
+      is3dShop ? 'Bambu Lab P1S · Bay 02' : 'DTF Heat Press · Station A',
+      is3dShop ? 'Slicing' : 'Pre-Press',
+      is3dShop ? 'Queued for 3D slicing' : 'Queued for heat-press setup',
+      is3dShop
+        ? 'Ready-made 3D template verified for slicing.'
+        : 'Ready-made apparel template verified for DTF pressing.',
     ),
     c.env.DB.prepare(
       `INSERT INTO order_messages (id, order_id, sender_role, sender_name, body)
@@ -972,12 +1007,29 @@ app.post('/api/orders', async (c) => {
     ? 'Blender file received · Studio refining model'
     : 'Awaiting studio quote review';
 
+  const is3dOrder = serviceType === '3d_printing' || serviceType === 'design_polish';
+  const defaultStation = is3dOrder
+    ? 'Bambu Lab P1S · Bay 02'
+    : 'DTF Heat Press · Station A';
+  const defaultSubstage = is3dOrder ? 'Slicing' : 'Pre-Press';
+  const defaultLayerLabel = isPolish
+    ? 'In Blender studio refinement'
+    : is3dOrder
+      ? 'Queued for 3D slicing'
+      : 'Queued for apparel artwork pre-press';
+  const defaultProofNote = isPolish
+    ? 'Download the .blend file, polish in Blender, and upload a revised .stl for live 3D review.'
+    : is3dOrder
+      ? 'Checking mesh manifold integrity, wall thickness, and filament dimensions.'
+      : 'Checking 300 DPI artwork resolution, shirt color, and print placement.';
+
   await c.env.DB.prepare(
     `INSERT INTO orders (
       id, order_code, user_id, customer_name, customer_badge, title, service_type,
       spec_summary, quantity, price_php, status, status_label, eta_or_note, pickup_code,
+      assigned_station, print_substage, layer_progress_label, proof_note,
       delivery_mode, polish_goals_json, customer_file_name
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   )
     .bind(
       id,
@@ -994,6 +1046,10 @@ app.post('/api/orders', async (c) => {
       initialStatusLabel,
       initialEta,
       `#${numericCode}`,
+      defaultStation,
+      defaultSubstage,
+      defaultLayerLabel,
+      defaultProofNote,
       deliveryMode,
       polishGoalsJson,
       body.customerFileName ?? null,
@@ -1026,16 +1082,28 @@ app.post('/api/orders', async (c) => {
   return c.json({ item: created }, 201);
 });
 
-// Stream customer .blend source, studio 3D revision (.stl/.obj), or final 3D model into R2
+// Stream customer .blend/artwork source, studio 3D revision (.stl/.obj), final 3D model,
+// or Counter Release pickup picture proof into R2/D1 storage.
 app.put('/api/orders/:id/files/:kind', async (c) => {
   const session = c.get('session');
   if (!session) return c.json({ error: 'Authentication required.' }, 401);
   const orderId = c.req.param('id');
   const kind = c.req.param('kind');
-  if (kind !== 'source' && kind !== 'revision' && kind !== 'final') {
-    return c.json({ error: 'Invalid file kind. Expected source, revision, or final.' }, 400);
+  if (
+    kind !== 'source' &&
+    kind !== 'revision' &&
+    kind !== 'final' &&
+    kind !== 'pickup_proof'
+  ) {
+    return c.json(
+      { error: 'Invalid file kind. Expected source, revision, final, or pickup_proof.' },
+      400,
+    );
   }
-  if ((kind === 'revision' || kind === 'final') && session.role !== 'admin') {
+  if (
+    (kind === 'revision' || kind === 'final' || kind === 'pickup_proof') &&
+    session.role !== 'admin'
+  ) {
     return c.json({ error: 'Admin Studio privileges required.' }, 403);
   }
   const access = await checkOrderAccess(c.env.DB, orderId, session);
@@ -1070,6 +1138,16 @@ app.put('/api/orders/:id/files/:kind', async (c) => {
        WHERE id = ?`,
     )
       .bind(safeName, key, orderId)
+      .run();
+  } else if (kind === 'pickup_proof') {
+    await c.env.DB.prepare(
+      `UPDATE orders
+       SET pickup_proof_key = ?,
+           pickup_verified_via = CASE WHEN pickup_qr_verified = 1 THEN 'QR + Photo Proof' ELSE 'Photo Proof' END,
+           updated_at = datetime('now')
+       WHERE id = ?`,
+    )
+      .bind(key, orderId)
       .run();
   } else {
     await c.env.DB.prepare(
@@ -1334,6 +1412,400 @@ app.post('/api/orders/:id/approve-proof', async (c) => {
     .bind(orderId)
     .first();
   return c.json({ item: updated });
+});
+
+// ---------------------------------------------------------------------------
+// Counter Release Verification (Paid Status, QR Scan Verification & Release)
+// ---------------------------------------------------------------------------
+app.patch('/api/orders/:id/payment', async (c) => {
+  const session = c.get('session');
+  if (!session) return c.json({ error: 'Authentication required.' }, 401);
+  if (session.role !== 'admin') {
+    return c.json({ error: 'Admin Studio privileges required.' }, 403);
+  }
+  const orderId = c.req.param('id');
+  const body = await c.req.json<{ paymentStatus?: string }>();
+  const nextPayment = body.paymentStatus?.trim() || 'Paid · GCash';
+
+  await c.env.DB.prepare(
+    `UPDATE orders SET payment_status = ?, updated_at = datetime('now') WHERE id = ?`,
+  )
+    .bind(nextPayment, orderId)
+    .run();
+
+  const updated = await c.env.DB.prepare('SELECT * FROM orders WHERE id = ?')
+    .bind(orderId)
+    .first();
+  if (!updated) return c.json({ error: 'Order not found.' }, 404);
+  return c.json({ item: updated });
+});
+
+app.post('/api/orders/:id/verify-pickup', async (c) => {
+  const session = c.get('session');
+  if (!session) return c.json({ error: 'Authentication required.' }, 401);
+  if (session.role !== 'admin') {
+    return c.json({ error: 'Admin Studio privileges required.' }, 403);
+  }
+  const orderId = c.req.param('id');
+  const body = await c.req.json<{
+    scannedPayload?: string;
+    completeRelease?: boolean;
+    verifiedVia?: string;
+  }>();
+
+  const order = await c.env.DB.prepare('SELECT * FROM orders WHERE id = ?')
+    .bind(orderId)
+    .first<{
+      id: string;
+      order_code: string;
+      pickup_code: string;
+      payment_status: string;
+      pickup_qr_verified: number;
+      pickup_proof_key: string | null;
+    }>();
+  if (!order) return c.json({ error: 'Order not found.' }, 404);
+
+  const isPaid = order.payment_status.toLowerCase().includes('paid');
+  let qrVerified = order.pickup_qr_verified === 1;
+
+  if (body.scannedPayload && body.scannedPayload.trim().length > 0) {
+    const raw = body.scannedPayload.trim().toUpperCase();
+    const matchesOrder =
+      raw.includes(order.order_code.toUpperCase()) ||
+      raw.includes(order.pickup_code.toUpperCase()) ||
+      raw === order.id.toUpperCase();
+    if (!matchesOrder) {
+      return c.json(
+        {
+          error: `QR/code does not match order ${order.order_code} (${order.pickup_code}).`,
+        },
+        400,
+      );
+    }
+    if (!isPaid) {
+      return c.json(
+        {
+          error: `Order ${order.order_code} is NOT marked paid yet (${order.payment_status}). Confirm payment before release.`,
+        },
+        402,
+      );
+    }
+    qrVerified = true;
+  }
+
+  const verifiedVia =
+    body.verifiedVia?.trim() ||
+    (qrVerified && order.pickup_proof_key
+      ? 'QR + Photo Proof'
+      : qrVerified
+        ? 'Paid QR Verified'
+        : order.pickup_proof_key
+          ? 'Photo Proof'
+          : 'Counter Verified');
+
+  if (body.completeRelease) {
+    if (!isPaid) {
+      return c.json(
+        { error: 'Payment must be verified as Paid before releasing this order.' },
+        402,
+      );
+    }
+    await c.env.DB.batch([
+      c.env.DB.prepare(
+        `UPDATE orders
+         SET status = 'completed',
+             status_label = 'Picked up',
+             eta_or_note = 'Released & picked up at Apokon Studio',
+             pickup_qr_verified = ?,
+             pickup_verified_via = ?,
+             released_at = datetime('now'),
+             updated_at = datetime('now')
+         WHERE id = ?`,
+      ).bind(qrVerified ? 1 : 0, verifiedVia, orderId),
+      c.env.DB.prepare(
+        `INSERT INTO order_messages (id, order_id, sender_role, sender_name, body)
+         VALUES (?, ?, 'studio', 'MMR Printing', ?)`,
+      ).bind(
+        `msg_${crypto.randomUUID().slice(0, 8)}`,
+        orderId,
+        `Order ${order.order_code} verified (${verifiedVia}) and released at Apokon Studio. Thank you for printing with MMR Printing!`,
+      ),
+    ]);
+  } else {
+    await c.env.DB.prepare(
+      `UPDATE orders
+       SET pickup_qr_verified = ?,
+           pickup_verified_via = ?,
+           updated_at = datetime('now')
+       WHERE id = ?`,
+    )
+      .bind(qrVerified ? 1 : 0, verifiedVia, orderId)
+      .run();
+  }
+
+  const updated = await c.env.DB.prepare('SELECT * FROM orders WHERE id = ?')
+    .bind(orderId)
+    .first();
+  return c.json({
+    ok: true,
+    isPaid,
+    qrVerified,
+    verifiedVia,
+    item: updated,
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Admin Detailed Sales Analytics & Ledger (/api/admin/sales)
+// ---------------------------------------------------------------------------
+app.get('/api/admin/sales', async (c) => {
+  const session = c.get('session');
+  if (!session) return c.json({ error: 'Authentication required.' }, 401);
+  if (session.role !== 'admin') {
+    return c.json({ error: 'Admin Studio privileges required.' }, 403);
+  }
+
+  const ordersRes = await c.env.DB.prepare(
+    'SELECT * FROM orders ORDER BY created_at DESC',
+  ).all<{
+    id: string;
+    order_code: string;
+    customer_name: string;
+    title: string;
+    service_type: string;
+    quantity: number;
+    price_php: number;
+    status: string;
+    payment_status: string;
+    pickup_verified_via: string | null;
+    created_at: string;
+    updated_at: string;
+  }>();
+
+  const rows = ordersRes.results;
+  let grossRevenuePhp = 0;
+  let paidRevenuePhp = 0;
+  let unpaidRevenuePhp = 0;
+  let totalUnits = 0;
+  let completedOrders = 0;
+  let gcashRevenuePhp = 0;
+  let cashRevenuePhp = 0;
+
+  const byService: Record<string, { revenuePhp: number; orders: number; units: number }> = {
+    '3d_printing': { revenuePhp: 0, orders: 0, units: 0 },
+    tshirt_printing: { revenuePhp: 0, orders: 0, units: 0 },
+    design_polish: { revenuePhp: 0, orders: 0, units: 0 },
+  };
+  const byStage: Record<string, number> = {
+    quoted: 0,
+    proof_review: 0,
+    printing: 0,
+    pickup_ready: 0,
+    completed: 0,
+  };
+
+  for (const r of rows) {
+    const price = Number(r.price_php) || 0;
+    const qty = Number(r.quantity) || 1;
+    grossRevenuePhp += price;
+    totalUnits += qty;
+    if (r.status === 'completed') completedOrders++;
+    if (byStage[r.status] !== undefined) byStage[r.status]++;
+
+    const pay = (r.payment_status || '').toLowerCase();
+    if (pay.includes('paid')) {
+      paidRevenuePhp += price;
+      if (pay.includes('cash') && !pay.includes('gcash')) {
+        cashRevenuePhp += price;
+      } else {
+        gcashRevenuePhp += price;
+      }
+    } else {
+      unpaidRevenuePhp += price;
+    }
+
+    const bucket = byService[r.service_type] ?? byService['tshirt_printing'];
+    bucket.revenuePhp += price;
+    bucket.orders += 1;
+    bucket.units += qty;
+  }
+
+  return c.json({
+    summary: {
+      grossRevenuePhp,
+      paidRevenuePhp,
+      unpaidRevenuePhp,
+      gcashRevenuePhp,
+      cashRevenuePhp,
+      totalOrders: rows.length,
+      completedOrders,
+      totalUnits,
+      averageOrderValuePhp:
+        rows.length > 0 ? Math.round(grossRevenuePhp / rows.length) : 0,
+      completionRatePct:
+        rows.length > 0 ? Math.round((completedOrders / rows.length) * 100) : 0,
+    },
+    byService,
+    byStage,
+    ledger: rows,
+  });
+});
+
+// ---------------------------------------------------------------------------
+// MMR AI Studio Assistant (/api/ai/assistant)
+// Uses Gemini 2.5 Flash if GEMINI_API_KEY Wrangler secret is configured,
+// with seamless D1-grounded local studio intelligence fallback.
+// ---------------------------------------------------------------------------
+app.post('/api/ai/assistant', async (c) => {
+  const session = c.get('session');
+  const body = await c.req.json<{
+    prompt?: string;
+    history?: Array<{ role: string; text: string }>;
+  }>();
+  const prompt = (body.prompt ?? '').trim();
+  if (!prompt) {
+    return c.json({ error: 'Prompt is required.' }, 400);
+  }
+
+  const [studioConfig, productsRes, userOrdersRes] = await Promise.all([
+    getStudioConfig(c.env.DB),
+    c.env.DB.prepare(
+      'SELECT title, service_type, category, material_spec, price_php FROM shop_products WHERE is_live = 1 LIMIT 12',
+    ).all<{
+      title: string;
+      service_type: string;
+      category: string;
+      material_spec: string;
+      price_php: number;
+    }>(),
+    session
+      ? (session.role === 'admin'
+          ? c.env.DB.prepare(
+              'SELECT order_code, title, status, price_php, payment_status, customer_name FROM orders ORDER BY updated_at DESC LIMIT 8',
+            ).all()
+          : c.env.DB.prepare(
+              'SELECT order_code, title, status, price_php, payment_status, pickup_code FROM orders WHERE user_id = ? ORDER BY updated_at DESC LIMIT 5',
+            )
+              .bind(session.sub)
+              .all())
+      : Promise.resolve({ results: [] as Record<string, unknown>[] }),
+  ]);
+
+  const catalogLines = productsRes.results
+    .map(
+      (p) =>
+        `- ${p.title} (${p.service_type === '3d_printing' ? '3D Print' : 'T-Shirt'}, ${p.category}, ${p.material_spec}) — ₱${p.price_php}`,
+    )
+    .join('\n');
+
+  const orderLines = userOrdersRes.results
+    .map((o) => `- ${o.order_code}: ${o.title} (${o.status}, ₱${o.price_php}, ${o.payment_status})`)
+    .join('\n');
+
+  // If GEMINI_API_KEY secret is set, call Gemini 2.5 Flash with live studio context
+  if (c.env.GEMINI_API_KEY && c.env.GEMINI_API_KEY.length > 10) {
+    try {
+      const systemPrompt = [
+        `You are MMR AI, the helpful studio assistant for ${studioConfig.studioName} in ${studioConfig.studioAddress} (${studioConfig.studioHours}, Contact: ${studioConfig.contactPhone}).`,
+        'Services: 1) Custom 3D Printing (STL/OBJ/3MF, PLA+/PETG/Resin, starting ~₱279), 2) Custom T-Shirt Printing (DTF/Screen Print, 300 DPI PNG/PDF, starting ~₱349), 3) 3D Design & Polish (Customer sends .blend -> Studio edits in Blender -> Live 3D proof & Design Agreement -> Final 3D model delivery ₱350 digital or ₱549 polish+print), 4) Ready-Made Shop.',
+        `GCash: ${studioConfig.gcashAccountName} (${studioConfig.gcashNumber}). Social: ${studioConfig.socialHandle}.`,
+        `Live Shop Catalog:\n${catalogLines || 'Standard catalog'}`,
+        orderLines ? `Relevant Orders:\n${orderLines}` : 'No active user orders.',
+        'Keep answers concise, warm, accurate, and formatted cleanly with short bullets when helpful.',
+      ].join('\n\n');
+
+      const geminiRes = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(c.env.GEMINI_API_KEY)}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            system_instruction: { parts: [{ text: systemPrompt }] },
+            contents: [{ role: 'user', parts: [{ text: prompt }] }],
+          }),
+        },
+      );
+
+      if (geminiRes.ok) {
+        const data = (await geminiRes.json()) as {
+          candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+        };
+        const text = data.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
+        if (text) {
+          return c.json({ reply: text, source: 'gemini' });
+        }
+      }
+    } catch (_) {
+      // Fall through cleanly to local studio intelligence
+    }
+  }
+
+  // Deterministic live D1-grounded MMR Studio Assistant
+  const q = prompt.toLowerCase();
+  let reply: string;
+
+  if (q.includes('price') || q.includes('how much') || q.includes('cost') || q.includes('quote')) {
+    reply =
+      `Here are MMR Printing's starting rates in ${studioConfig.studioAddress}:\n` +
+      `• **Custom 3D Printing (STL/OBJ/3MF):** starts at ₱279/unit (PLA+, PETG, Resin)\n` +
+      `• **Custom T-Shirt Printing (DTF / Screen Print):** starts at ₱349/shirt (100% Cotton, 300 DPI)\n` +
+      `• **3D Design & Polish (.blend):** ₱350 digital 3D file only, or ₱549 Polish + 3D Print\n` +
+      `• **Ready-Made Shop:** ${productsRes.results.length} live designs starting around ₱${productsRes.results.reduce((m, p) => Math.min(m, p.price_php), 349)}\n\n` +
+      `Tap **Start New Print** anytime to get a custom quote!`;
+  } else if (q.includes('blend') || q.includes('blender') || q.includes('polish') || q.includes('3d')) {
+    reply =
+      `For **3D Printing & Blender Polish**:\n` +
+      `• Ready-to-print models: upload **.STL, .OBJ, or .3MF** under *3D Printing* (PLA+ for crisp prototypes, PETG for tough heat-resistant parts).\n` +
+      `• Need modeling tweaks or repairs? Choose **3D Design & Polish** and send your **.blend** file — our Apokon Studio artist polishes it in Blender, sends an interactive 3D revision in Order Chat for your Design Agreement, and delivers the final print-ready 3D model!`;
+  } else if (q.includes('shirt') || q.includes('tee') || q.includes('apparel') || q.includes('dtf')) {
+    reply =
+      `For **Custom T-Shirt Printing**:\n` +
+      `• Best file: **300 DPI PNG with transparent background** (or vector PDF).\n` +
+      `• Placement options: **Chest (10×10 cm)**, **Full Front**, or **Back** on Jet Black, Off-White, Charcoal, or Navy 100% Cotton tees.\n` +
+      `• You'll receive a studio mockup proof in Order Chat before we heat-press your order!`;
+  } else if (q.includes('order') || q.includes('status') || q.includes('track') || q.includes('sales')) {
+    if (session?.role === 'admin') {
+      const totalRev = userOrdersRes.results.reduce(
+        (sum, o) => sum + (Number(o.price_php) || 0),
+        0,
+      );
+      reply =
+        `Studio Ops Snapshot (latest ${userOrdersRes.results.length} orders · ₱${totalRev}):\n` +
+        `${orderLines || 'No orders in queue yet.'}\n\n` +
+        `Open the **Admin Dashboard** tab for full revenue charts, payment split, and CSV sales export.`;
+    } else if (orderLines) {
+      reply =
+        `Here are your latest MMR Printing orders:\n${orderLines}\n\n` +
+        `Open **Orders** to view your live tracker, inspect proofs, or grab your Apokon Pickup Pass QR!`;
+    } else {
+      reply =
+        `You don't have an active order yet. Browse our **Ready-Made Shop** or tap **Print** to upload a 3D model, Blender file, or T-shirt artwork!`;
+    }
+  } else if (q.includes('pay') || q.includes('gcash') || q.includes('pickup') || q.includes('hour') || q.includes('where') || q.includes('location')) {
+    reply =
+      `**Studio Pickup & Payment Info:**\n` +
+      `• **Location:** ${studioConfig.studioAddress}\n` +
+      `• **Hours:** ${studioConfig.studioHours}\n` +
+      `• **Phone:** ${studioConfig.contactPhone}\n` +
+      `• **GCash:** ${studioConfig.gcashAccountName} (${studioConfig.gcashNumber})\n\n` +
+      `Once your order is marked **Pickup ready**, show your **Pickup Pass QR** at the counter so our staff can scan & verify your paid order!`;
+  } else if (q.includes('social') || q.includes('facebook') || q.includes('instagram') || q.includes('tiktok') || q.includes('follow')) {
+    reply =
+      `Follow **${studioConfig.studioName}** (${studioConfig.socialHandle}) for print timelapses, new anime tee drops, and capstone 3D builds:\n` +
+      `• Facebook: ${studioConfig.facebookUrl}\n` +
+      `• Instagram: ${studioConfig.instagramUrl}\n` +
+      `• TikTok: ${studioConfig.tiktokUrl}`;
+  } else {
+    reply =
+      `Hi! I'm **MMR AI** for ${studioConfig.studioName} (${studioConfig.studioAddress}). I can help you with:\n` +
+      `• **Instant pricing** for 3D Printing, T-Shirts, and Blender 3D Polish\n` +
+      `• **File prep tips** (STL/OBJ/BLEND mesh checks & 300 DPI PNG artwork)\n` +
+      `• **Live order tracking**, GCash payment details & Apokon pickup hours\n` +
+      `• **Ready-Made Shop recommendations** (${productsRes.results.length} designs live)\n\n` +
+      `What are you planning to print today?`;
+  }
+
+  return c.json({ reply, source: 'studio_ai' });
 });
 
 export default app;

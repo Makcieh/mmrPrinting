@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import 'data/repositories/mmr_store.dart';
 import 'ui/core/navigation/app_router.dart';
 import 'ui/core/theme/app_theme.dart';
+import 'ui/core/theme/app_tokens.dart';
 
 void main() {
   usePathUrlStrategy();
@@ -48,14 +49,22 @@ class _MmrPrintingAppState extends State<MmrPrintingApp> {
 
   @override
   Widget build(BuildContext context) {
-    return MmrScope(
-      store: _store,
-      child: MaterialApp.router(
-        title: 'MMR Printing — Tagum City',
-        debugShowCheckedModeBanner: false,
-        theme: buildMmrTheme(),
-        routerConfig: _router,
-      ),
+    return ListenableBuilder(
+      listenable: _store,
+      builder: (context, _) {
+        AppColors.isDark = _store.isDarkMode;
+        return MmrScope(
+          store: _store,
+          child: MaterialApp.router(
+            title: 'MMR Printing — Tagum City',
+            debugShowCheckedModeBanner: false,
+            theme: buildMmrTheme(isDark: false),
+            darkTheme: buildMmrTheme(isDark: true),
+            themeMode: _store.themeMode,
+            routerConfig: _router,
+          ),
+        );
+      },
     );
   }
 }

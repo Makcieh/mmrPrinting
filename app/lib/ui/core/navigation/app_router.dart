@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../../data/repositories/mmr_store.dart';
+import '../../features/admin/views/admin_dashboard_screen.dart';
 import '../../features/admin/views/admin_messages_screen.dart';
 import '../../features/admin/views/admin_orders_screen.dart';
 import '../../features/admin/views/admin_pickup_release_screen.dart';
@@ -182,6 +183,15 @@ GoRouter createMmrRouter({
         ),
       ),
       GoRoute(
+        path: '/orders/:orderId/preview-tee',
+        pageBuilder: (context, state) => buildAppPage(
+          state: state,
+          child: DesignPreviewTeeScreen(
+            orderId: state.pathParameters['orderId'] ?? 'ord_0241',
+          ),
+        ),
+      ),
+      GoRoute(
         path: '/chat/:orderId',
         pageBuilder: (context, state) => buildAppPage(
           state: state,
@@ -192,13 +202,21 @@ GoRouter createMmrRouter({
       ),
 
       // ---------------------------------------------------------------------
-      // Admin 3-Tab Shell (Orders, Shop, Messages) + 3 Workflow Stage Routes
+      // Admin 4-Tab Shell (Dashboard, Orders, Shop, Messages) + 3 Stage Routes
       // ---------------------------------------------------------------------
       StatefulShellRoute.indexedStack(
         builder: (context, state, navigationShell) {
           return AdminNavShell(navigationShell: navigationShell);
         },
         branches: [
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: '/admin/dashboard',
+                builder: (context, state) => const AdminDashboardScreen(),
+              ),
+            ],
+          ),
           StatefulShellBranch(
             routes: [
               GoRoute(

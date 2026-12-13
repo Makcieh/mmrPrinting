@@ -49,7 +49,16 @@ class PickedDesignFile {
 abstract final class DesignFilePicker {
   static const defaultAccept = '.blend,.stl,.obj,.3mf,.png,.jpg,.jpeg,.pdf';
   static const threeDRevisionAccept = '.stl,.obj,.3mf,.blend';
+  static const threeDPrintAccept = '.stl,.obj,.3mf';
+  static const apparelArtworkAccept = '.png,.jpg,.jpeg,.webp,.pdf';
+  static const imageAccept = 'image/*';
 
-  static Future<PickedDesignFile?> pickDesignFile({String? accept}) =>
-      impl.pickDesignFile(accept: accept ?? defaultAccept);
+  static Future<PickedDesignFile?> pickDesignFile({
+    String? accept,
+    bool captureCamera = false,
+  }) =>
+      impl.pickDesignFile(
+        accept: accept ?? defaultAccept,
+        captureCamera: captureCamera,
+      );
 }

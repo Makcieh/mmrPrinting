@@ -7,9 +7,11 @@ import '../../../data/repositories/mmr_store.dart';
 import '../layout/app_breakpoints.dart';
 import '../motion/app_motion_widgets.dart';
 import '../theme/app_tokens.dart';
+import '../widgets/ai_assistant_sheet.dart';
 import '../widgets/app_cards.dart';
 import '../widgets/app_dialogs.dart';
 import '../widgets/backend_sync_sheet.dart';
+import '../widgets/terms_conditions_sheet.dart';
 import '../../features/admin/views/admin_studio_settings_sheet.dart';
 
 class _NavItemSpec {
@@ -110,6 +112,11 @@ class AdminNavShell extends StatelessWidget {
         .fold<int>(0, (sum, o) => sum + o.unreadCount);
 
     final items = [
+      const _NavItemSpec(
+        label: 'Dashboard',
+        icon: Icons.dashboard_outlined,
+        selectedIcon: Icons.dashboard,
+      ),
       _NavItemSpec(
         label: 'Orders',
         icon: Icons.receipt_long_outlined,
@@ -161,11 +168,20 @@ class _AdaptiveNavigationScaffold extends StatelessWidget {
           child: navigationShell,
         );
 
-        // Mobile (< 640px): Floating rounded Stitch bottom navigation dock
+        // Mobile (< 640px): Floating rounded Stitch bottom navigation dock + AI Assistant FAB
         if (tier == AppLayoutTier.compact) {
           return Scaffold(
             extendBody: true,
             body: body,
+            floatingActionButton: FloatingActionButton.small(
+              heroTag: isAdmin ? 'mmr_ai_fab_admin' : 'mmr_ai_fab_customer',
+              tooltip: 'MMR AI Assistant',
+              backgroundColor: AppColors.accentSolid,
+              foregroundColor: AppColors.onDark,
+              elevation: 6,
+              onPressed: () => showMmrAiAssistantSheet(context),
+              child: const Icon(Icons.auto_awesome, size: 19),
+            ),
             bottomNavigationBar: SafeArea(
               top: false,
               minimum: const EdgeInsets.fromLTRB(
@@ -200,19 +216,19 @@ class _AdaptiveNavigationScaffold extends StatelessWidget {
                         destinations: [
                           for (final item in items)
                             NavigationDestination(
-                              icon: item.badgeCount > 0
+                                icon: item.badgeCount > 0
                                   ? Badge.count(
                                       count: item.badgeCount,
-                                      backgroundColor: AppColors.accent,
-                                      textColor: AppColors.surface,
+                                      backgroundColor: AppColors.accentSolid,
+                                      textColor: AppColors.onDark,
                                       child: Icon(item.icon),
                                     )
                                   : Icon(item.icon),
                               selectedIcon: item.badgeCount > 0
                                   ? Badge.count(
                                       count: item.badgeCount,
-                                      backgroundColor: AppColors.accent,
-                                      textColor: AppColors.surface,
+                                      backgroundColor: AppColors.accentSolid,
+                                      textColor: AppColors.onDark,
                                       child: Icon(item.selectedIcon),
                                     )
                                   : Icon(item.selectedIcon),
@@ -323,7 +339,7 @@ class _VfxNavigationSidebar extends StatelessWidget {
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: AppTypography.labelMd.copyWith(
-                                color: AppColors.surface,
+                                color: AppColors.onDark,
                                 fontWeight: FontWeight.w700,
                               ),
                             ),
@@ -364,7 +380,7 @@ class _VfxNavigationSidebar extends StatelessWidget {
                           child: Text(
                             isAdmin ? 'STUDIO OPS' : 'WORKSPACE',
                             style: AppTypography.labelSm.copyWith(
-                              color: AppColors.surface.withValues(alpha: 0.45),
+                              color: AppColors.onDark.withValues(alpha: 0.45),
                               fontSize: 10,
                               letterSpacing: 0.9,
                             ),
@@ -385,7 +401,7 @@ class _VfxNavigationSidebar extends StatelessWidget {
                       // Quick shortcuts on desktop/tablet
                       const SizedBox(height: AppSpacing.sm),
                       Divider(
-                        color: AppColors.surface.withValues(alpha: 0.12),
+                        color: AppColors.onDark.withValues(alpha: 0.12),
                         height: AppSpacing.lg,
                       ),
 
@@ -436,6 +452,30 @@ class _VfxNavigationSidebar extends StatelessWidget {
 
                       _SidebarShortcutTile(
                         expanded: expanded,
+                        icon: Icons.auto_awesome,
+                        label: 'MMR AI Assistant',
+                        highlightIcon: true,
+                        onTap: () => showMmrAiAssistantSheet(context),
+                      ),
+                      const SizedBox(height: AppSpacing.xs),
+                      _SidebarShortcutTile(
+                        expanded: expanded,
+                        icon: store.isDarkMode
+                            ? Icons.light_mode_outlined
+                            : Icons.dark_mode_outlined,
+                        label: store.isDarkMode ? 'Light mode' : 'Dark mode',
+                        onTap: store.toggleThemeMode,
+                      ),
+                      const SizedBox(height: AppSpacing.xs),
+                      _SidebarShortcutTile(
+                        expanded: expanded,
+                        icon: Icons.description_outlined,
+                        label: 'Terms & Conditions',
+                        onTap: () => showTermsAndConditionsSheet(context),
+                      ),
+                      const SizedBox(height: AppSpacing.xs),
+                      _SidebarShortcutTile(
+                        expanded: expanded,
                         icon: store.isBackendConnected
                             ? Icons.cloud_done_outlined
                             : Icons.cloud_sync_outlined,
@@ -469,21 +509,21 @@ class _VfxNavigationSidebar extends StatelessWidget {
                 Container(
                   padding: const EdgeInsets.all(AppSpacing.sm + 2),
                   decoration: BoxDecoration(
-                    color: AppColors.surface.withValues(alpha: 0.08),
+                    color: AppColors.onDark.withValues(alpha: 0.08),
                     borderRadius: AppRadius.brSm,
                     border: Border.all(
-                      color: AppColors.surface.withValues(alpha: 0.14),
+                      color: AppColors.onDark.withValues(alpha: 0.14),
                     ),
                   ),
                   child: Row(
                     children: [
                       CircleAvatar(
                         radius: 16,
-                        backgroundColor: AppColors.accent,
+                        backgroundColor: AppColors.accentSolid,
                         child: Text(
                           user?.initials ?? 'G',
                           style: AppTypography.labelSm.copyWith(
-                            color: AppColors.surface,
+                            color: AppColors.onDark,
                             fontSize: 11,
                           ),
                         ),
@@ -498,7 +538,7 @@ class _VfxNavigationSidebar extends StatelessWidget {
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: AppTypography.labelSm.copyWith(
-                                color: AppColors.surface,
+                                color: AppColors.onDark,
                               ),
                             ),
                             Text(
@@ -517,7 +557,7 @@ class _VfxNavigationSidebar extends StatelessWidget {
                         tooltip: store.isGuest ? 'Sign in' : 'Sign out',
                         iconSize: 17,
                         visualDensity: VisualDensity.compact,
-                        color: AppColors.surface.withValues(alpha: 0.7),
+                        color: AppColors.onDark.withValues(alpha: 0.7),
                         icon: Icon(
                           store.isGuest ? Icons.login : Icons.logout,
                         ),
@@ -541,7 +581,7 @@ class _VfxNavigationSidebar extends StatelessWidget {
                       store.isGuest ? Icons.login : Icons.logout,
                       size: 20,
                     ),
-                    color: AppColors.surface.withValues(alpha: 0.72),
+                    color: AppColors.onDark.withValues(alpha: 0.72),
                     onPressed: () {
                       if (store.isGuest) {
                         context.push('/sign-in');
@@ -600,7 +640,7 @@ class _SidebarNavTile extends StatelessWidget {
                   size: 20,
                   color: selected
                       ? AppColors.vfxIce
-                      : AppColors.surface.withValues(alpha: 0.72),
+                      : AppColors.onDark.withValues(alpha: 0.72),
                 ),
                 const SizedBox(width: AppSpacing.md),
                 Expanded(
@@ -610,8 +650,8 @@ class _SidebarNavTile extends StatelessWidget {
                     overflow: TextOverflow.ellipsis,
                     style: AppTypography.labelMd.copyWith(
                       color: selected
-                          ? AppColors.surface
-                          : AppColors.surface.withValues(alpha: 0.78),
+                          ? AppColors.onDark
+                          : AppColors.onDark.withValues(alpha: 0.78),
                       fontWeight:
                           selected ? FontWeight.w600 : FontWeight.w500,
                     ),
@@ -626,7 +666,7 @@ class _SidebarNavTile extends StatelessWidget {
                     decoration: BoxDecoration(
                       color: selected
                           ? AppColors.vfxIce
-                          : AppColors.surface.withValues(alpha: 0.14),
+                          : AppColors.onDark.withValues(alpha: 0.14),
                       borderRadius: AppRadius.brFull,
                     ),
                     child: Text(
@@ -635,7 +675,7 @@ class _SidebarNavTile extends StatelessWidget {
                         fontSize: 10,
                         color: selected
                             ? AppColors.vfxAbyss
-                            : AppColors.surface,
+                            : AppColors.onDark,
                         fontFeatures: AppTypography.tabular,
                       ),
                     ),
@@ -650,7 +690,7 @@ class _SidebarNavTile extends StatelessWidget {
                   size: 22,
                   color: selected
                       ? AppColors.vfxIce
-                      : AppColors.surface.withValues(alpha: 0.72),
+                      : AppColors.onDark.withValues(alpha: 0.72),
                 ),
                 const SizedBox(height: 3),
                 Text(
@@ -660,8 +700,8 @@ class _SidebarNavTile extends StatelessWidget {
                   style: AppTypography.bodySm.copyWith(
                     fontSize: 10,
                     color: selected
-                        ? AppColors.surface
-                        : AppColors.surface.withValues(alpha: 0.72),
+                        ? AppColors.onDark
+                        : AppColors.onDark.withValues(alpha: 0.72),
                     fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
                   ),
                 ),
@@ -701,7 +741,7 @@ class _SidebarShortcutTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final iconColor = highlightIcon
         ? AppColors.vfxIce
-        : AppColors.surface.withValues(alpha: 0.72);
+        : AppColors.onDark.withValues(alpha: 0.72);
     final inner = Padding(
       padding: EdgeInsets.symmetric(
         horizontal: expanded ? AppSpacing.md : AppSpacing.sm,
@@ -718,7 +758,7 @@ class _SidebarShortcutTile extends StatelessWidget {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: AppTypography.bodyMd.copyWith(
-                      color: AppColors.surface.withValues(alpha: 0.8),
+                      color: AppColors.onDark.withValues(alpha: 0.8),
                       fontSize: 13,
                     ),
                   ),
@@ -730,14 +770,14 @@ class _SidebarShortcutTile extends StatelessWidget {
                       vertical: 2,
                     ),
                     decoration: BoxDecoration(
-                      color: AppColors.accent,
+                      color: AppColors.accentSolid,
                       borderRadius: AppRadius.brFull,
                     ),
                     child: Text(
                       '$badgeCount',
                       style: AppTypography.labelSm.copyWith(
                         fontSize: 10,
-                        color: AppColors.surface,
+                        color: AppColors.onDark,
                         fontFeatures: AppTypography.tabular,
                       ),
                     ),

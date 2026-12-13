@@ -61,7 +61,7 @@ class _YourDesignsScreenState extends State<YourDesignsScreen> {
                           Text(
                             'Your designs',
                             style: AppTypography.h2.copyWith(
-                              color: AppColors.surface,
+                              color: AppColors.onDark,
                             ),
                           ),
                           Text(
@@ -150,7 +150,7 @@ class _YourDesignsScreenState extends State<YourDesignsScreen> {
                 AppCard(
                   child: Column(
                     children: [
-                      const Icon(
+                      Icon(
                         Icons.person_add_alt_1_outlined,
                         size: 36,
                         color: AppColors.accent,
@@ -195,7 +195,7 @@ class _YourDesignsScreenState extends State<YourDesignsScreen> {
                 AppCard(
                   child: Column(
                     children: [
-                      const Icon(
+                      Icon(
                         Icons.folder_open_outlined,
                         size: 32,
                         color: AppColors.secondary,

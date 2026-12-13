@@ -21,17 +21,17 @@ class MmrCraftTheme extends ThemeExtension<MmrCraftTheme> {
   final LinearGradient vfxGradient;
   final Color vfxHighlight;
 
-  static const MmrCraftTheme standard = MmrCraftTheme(
-    cardShadow: AppShadows.card,
-    cardHoverShadow: AppShadows.cardHover,
-    overlayShadow: AppShadows.overlay,
-    vfxGradient: LinearGradient(
-      begin: Alignment.topLeft,
-      end: Alignment.bottomRight,
-      colors: [AppColors.vfxAbyss, AppColors.vfxCobalt],
-    ),
-    vfxHighlight: AppColors.vfxIce,
-  );
+  static MmrCraftTheme current() => MmrCraftTheme(
+        cardShadow: AppShadows.card,
+        cardHoverShadow: AppShadows.cardHover,
+        overlayShadow: AppShadows.overlay,
+        vfxGradient: const LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [AppColors.vfxAbyss, AppColors.vfxCobalt],
+        ),
+        vfxHighlight: AppColors.vfxIce,
+      );
 
   @override
   MmrCraftTheme copyWith({
@@ -71,25 +71,45 @@ class MmrCraftTheme extends ThemeExtension<MmrCraftTheme> {
 }
 
 /// Production Material 3 theme configured to 1:1 Stitch Craft System tokens,
-/// bundled `Inter` typeface, crisp 2px accent focus rings, and shared-axis transitions.
-ThemeData buildMmrTheme() {
-  const colorScheme = ColorScheme.light(
-    primary: AppColors.primary,
-    onPrimary: AppColors.surface,
-    secondary: AppColors.accent,
-    onSecondary: AppColors.surface,
-    surface: AppColors.surface,
-    onSurface: AppColors.primary,
-    surfaceContainerLowest: AppColors.surface,
-    surfaceContainerLow: AppColors.neutralBg,
-    surfaceContainer: AppColors.borderSubtle,
-    error: AppColors.danger,
-    onError: AppColors.surface,
-    outline: AppColors.border,
-    outlineVariant: AppColors.borderSubtle,
-  );
+/// bundled `Inter` typeface, crisp 2px accent focus rings, and fluid transitions.
+/// Supports both soft studio off-white Light Mode and obsidian Dark Mode.
+ThemeData buildMmrTheme({bool isDark = false}) {
+  final prev = AppColors.isDark;
+  AppColors.isDark = isDark;
 
-  const textTheme = TextTheme(
+  final colorScheme = isDark
+      ? ColorScheme.dark(
+          primary: AppColors.accent,
+          onPrimary: AppColors.onDark,
+          secondary: AppColors.accent,
+          onSecondary: AppColors.onDark,
+          surface: AppColors.surface,
+          onSurface: AppColors.primary,
+          surfaceContainerLowest: AppColors.neutralBg,
+          surfaceContainerLow: AppColors.surface,
+          surfaceContainer: AppColors.surfaceRaised,
+          error: AppColors.danger,
+          onError: AppColors.onDark,
+          outline: AppColors.border,
+          outlineVariant: AppColors.borderSubtle,
+        )
+      : ColorScheme.light(
+          primary: AppColors.primary,
+          onPrimary: AppColors.onDark,
+          secondary: AppColors.accent,
+          onSecondary: AppColors.onDark,
+          surface: AppColors.surface,
+          onSurface: AppColors.primary,
+          surfaceContainerLowest: AppColors.surface,
+          surfaceContainerLow: AppColors.neutralBg,
+          surfaceContainer: AppColors.borderSubtle,
+          error: AppColors.danger,
+          onError: AppColors.onDark,
+          outline: AppColors.border,
+          outlineVariant: AppColors.borderSubtle,
+        );
+
+  final textTheme = TextTheme(
     displaySmall: AppTypography.h1,
     headlineLarge: AppTypography.h1,
     headlineMedium: AppTypography.h2,
@@ -105,14 +125,15 @@ ThemeData buildMmrTheme() {
     labelSmall: AppTypography.labelSm,
   );
 
-  return ThemeData(
+  final theme = ThemeData(
     useMaterial3: true,
+    brightness: isDark ? Brightness.dark : Brightness.light,
     fontFamily: AppTypography.fontFamily,
     colorScheme: colorScheme,
     textTheme: textTheme,
     scaffoldBackgroundColor: AppColors.neutralBg,
     dividerColor: AppColors.border,
-    dividerTheme: const DividerThemeData(
+    dividerTheme: DividerThemeData(
       color: AppColors.borderSubtle,
       thickness: 1,
       space: 1,
@@ -129,7 +150,7 @@ ThemeData buildMmrTheme() {
         TargetPlatform.linux: MmrPageTransitionsBuilder(),
       },
     ),
-    appBarTheme: const AppBarTheme(
+    appBarTheme: AppBarTheme(
       backgroundColor: AppColors.surface,
       foregroundColor: AppColors.primary,
       elevation: 0,
@@ -144,7 +165,20 @@ ThemeData buildMmrTheme() {
       margin: EdgeInsets.zero,
       shape: RoundedRectangleBorder(
         borderRadius: AppRadius.brMd,
-        side: const BorderSide(color: AppColors.border),
+        side: BorderSide(color: AppColors.border),
+      ),
+    ),
+    popupMenuTheme: PopupMenuThemeData(
+      color: AppColors.surface,
+      surfaceTintColor: Colors.transparent,
+      shape: RoundedRectangleBorder(
+        borderRadius: AppRadius.brMd,
+        side: BorderSide(color: AppColors.border),
+      ),
+    ),
+    dropdownMenuTheme: DropdownMenuThemeData(
+      menuStyle: MenuStyle(
+        backgroundColor: WidgetStatePropertyAll(AppColors.surface),
       ),
     ),
     textButtonTheme: TextButtonThemeData(
@@ -156,7 +190,7 @@ ThemeData buildMmrTheme() {
     ),
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
-      fillColor: AppColors.surface,
+      fillColor: isDark ? AppColors.surfaceRaised : AppColors.surface,
       contentPadding: const EdgeInsets.symmetric(
         horizontal: AppSpacing.md,
         vertical: AppSpacing.md,
@@ -168,38 +202,38 @@ ThemeData buildMmrTheme() {
       suffixIconColor: AppColors.secondary,
       border: OutlineInputBorder(
         borderRadius: AppRadius.brSm,
-        borderSide: const BorderSide(color: AppColors.border),
+        borderSide: BorderSide(color: AppColors.border),
       ),
       enabledBorder: OutlineInputBorder(
         borderRadius: AppRadius.brSm,
-        borderSide: const BorderSide(color: AppColors.border),
+        borderSide: BorderSide(color: AppColors.border),
       ),
       focusedBorder: OutlineInputBorder(
         borderRadius: AppRadius.brSm,
-        borderSide: const BorderSide(color: AppColors.accent, width: 2),
+        borderSide: BorderSide(color: AppColors.accent, width: 2),
       ),
       errorBorder: OutlineInputBorder(
         borderRadius: AppRadius.brSm,
-        borderSide: const BorderSide(color: AppColors.danger, width: 1.5),
+        borderSide: BorderSide(color: AppColors.danger, width: 1.5),
       ),
       focusedErrorBorder: OutlineInputBorder(
         borderRadius: AppRadius.brSm,
-        borderSide: const BorderSide(color: AppColors.danger, width: 2),
+        borderSide: BorderSide(color: AppColors.danger, width: 2),
       ),
     ),
     checkboxTheme: CheckboxThemeData(
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(5)),
-      side: const BorderSide(color: AppColors.borderStrong, width: 1.5),
+      side: BorderSide(color: AppColors.borderStrong, width: 1.5),
       fillColor: WidgetStateProperty.resolveWith((states) {
-        if (states.contains(WidgetState.selected)) return AppColors.accent;
+        if (states.contains(WidgetState.selected)) return AppColors.accentSolid;
         return AppColors.surface;
       }),
-      checkColor: const WidgetStatePropertyAll(AppColors.surface),
+      checkColor: const WidgetStatePropertyAll(AppColors.onDark),
     ),
     chipTheme: ChipThemeData(
       backgroundColor: AppColors.surface,
-      selectedColor: AppColors.primary,
-      side: const BorderSide(color: AppColors.border),
+      selectedColor: AppColors.primaryActionBg,
+      side: BorderSide(color: AppColors.border),
       shape: RoundedRectangleBorder(borderRadius: AppRadius.brSm),
       labelStyle: AppTypography.bodySm.copyWith(
         color: AppColors.primary,
@@ -233,11 +267,17 @@ ThemeData buildMmrTheme() {
     ),
     snackBarTheme: SnackBarThemeData(
       behavior: SnackBarBehavior.floating,
-      elevation: 4,
-      backgroundColor: AppColors.primary,
-      contentTextStyle: AppTypography.bodyMd.copyWith(color: AppColors.surface),
-      shape: RoundedRectangleBorder(borderRadius: AppRadius.brSm),
+      elevation: 6,
+      backgroundColor: isDark ? AppColors.surfaceRaised : const Color(0xFF111827),
+      contentTextStyle: AppTypography.bodyMd.copyWith(color: AppColors.onDark),
+      shape: RoundedRectangleBorder(
+        borderRadius: AppRadius.brSm,
+        side: isDark ? BorderSide(color: AppColors.borderStrong) : BorderSide.none,
+      ),
     ),
-    extensions: const [MmrCraftTheme.standard],
+    extensions: [MmrCraftTheme.current()],
   );
+
+  AppColors.isDark = prev;
+  return theme;
 }

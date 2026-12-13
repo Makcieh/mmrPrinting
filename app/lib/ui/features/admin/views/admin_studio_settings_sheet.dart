@@ -39,6 +39,11 @@ class _AdminStudioSettingsSheetBodyState
   late final TextEditingController _phoneController;
   late final TextEditingController _gcashNameController;
   late final TextEditingController _gcashNumberController;
+  late final TextEditingController _socialHandleController;
+  late final TextEditingController _facebookController;
+  late final TextEditingController _instagramController;
+  late final TextEditingController _tiktokController;
+  late final TextEditingController _messengerController;
   final _currentPassController = TextEditingController();
   final _newPassController = TextEditingController();
 
@@ -58,6 +63,11 @@ class _AdminStudioSettingsSheetBodyState
       _phoneController = TextEditingController(text: cfg.contactPhone);
       _gcashNameController = TextEditingController(text: cfg.gcashAccountName);
       _gcashNumberController = TextEditingController(text: cfg.gcashNumber);
+      _socialHandleController = TextEditingController(text: cfg.socialHandle);
+      _facebookController = TextEditingController(text: cfg.facebookUrl);
+      _instagramController = TextEditingController(text: cfg.instagramUrl);
+      _tiktokController = TextEditingController(text: cfg.tiktokUrl);
+      _messengerController = TextEditingController(text: cfg.messengerUrl);
       _initialized = true;
     }
   }
@@ -70,6 +80,11 @@ class _AdminStudioSettingsSheetBodyState
       _phoneController.dispose();
       _gcashNameController.dispose();
       _gcashNumberController.dispose();
+      _socialHandleController.dispose();
+      _facebookController.dispose();
+      _instagramController.dispose();
+      _tiktokController.dispose();
+      _messengerController.dispose();
     }
     _currentPassController.dispose();
     _newPassController.dispose();
@@ -86,12 +101,17 @@ class _AdminStudioSettingsSheetBodyState
           contactPhone: _phoneController.text.trim(),
           gcashAccountName: _gcashNameController.text.trim(),
           gcashNumber: _gcashNumberController.text.trim(),
+          socialHandle: _socialHandleController.text.trim(),
+          facebookUrl: _facebookController.text.trim(),
+          instagramUrl: _instagramController.text.trim(),
+          tiktokUrl: _tiktokController.text.trim(),
+          messengerUrl: _messengerController.text.trim(),
         ),
       );
       if (!mounted) return;
       showAppToast(
         context,
-        err ?? 'Studio details & GCash info updated live!',
+        err ?? 'Studio details, GCash & Social Media links updated live!',
       );
     } finally {
       if (mounted) setState(() => _savingConfig = false);
@@ -293,7 +313,7 @@ class _AdminStudioSettingsSheetBodyState
                                                 const Icon(Icons.qr_code_2),
                                           ),
                                         )
-                                      : const Icon(
+                                      : Icon(
                                           Icons.qr_code_2,
                                           color: AppColors.accent,
                                         ),
@@ -332,11 +352,43 @@ class _AdminStudioSettingsSheetBodyState
                             keyboardType: TextInputType.phone,
                           ),
                         ),
+                        const Divider(height: AppSpacing.xl),
+                        Text(
+                          'Social Media Accounts',
+                          style: AppTypography.labelMd.copyWith(
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        const SizedBox(height: AppSpacing.sm),
+                        AppLabeledField(
+                          label: 'Studio Social Handle',
+                          child: TextField(controller: _socialHandleController),
+                        ),
+                        const SizedBox(height: AppSpacing.md),
+                        AppLabeledField(
+                          label: 'Facebook URL',
+                          child: TextField(controller: _facebookController),
+                        ),
+                        const SizedBox(height: AppSpacing.md),
+                        AppLabeledField(
+                          label: 'Instagram URL',
+                          child: TextField(controller: _instagramController),
+                        ),
+                        const SizedBox(height: AppSpacing.md),
+                        AppLabeledField(
+                          label: 'TikTok URL',
+                          child: TextField(controller: _tiktokController),
+                        ),
+                        const SizedBox(height: AppSpacing.md),
+                        AppLabeledField(
+                          label: 'Messenger URL',
+                          child: TextField(controller: _messengerController),
+                        ),
                         const SizedBox(height: AppSpacing.lg),
                         AppButton(
                           label: _savingConfig
                               ? 'Saving...'
-                              : 'Save studio & GCash details',
+                              : 'Save studio, GCash & social links',
                           tone: AppButtonTone.accent,
                           leadingIcon: Icons.save_outlined,
                           onPressed: _savingConfig

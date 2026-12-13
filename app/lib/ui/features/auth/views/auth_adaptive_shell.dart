@@ -52,7 +52,7 @@ class DesktopAuthSplitLayout extends StatelessWidget {
                                 Text(
                                   'MMR Printing',
                                   style: AppTypography.h3.copyWith(
-                                    color: AppColors.surface,
+                                    color: AppColors.onDark,
                                   ),
                                 ),
                               ],
@@ -90,7 +90,7 @@ class DesktopAuthSplitLayout extends StatelessWidget {
                       Text(
                         headline,
                         style: AppTypography.h1.copyWith(
-                          color: AppColors.surface,
+                          color: AppColors.onDark,
                           fontSize: 34,
                         ),
                       ),
@@ -98,7 +98,7 @@ class DesktopAuthSplitLayout extends StatelessWidget {
                       Text(
                         subtitle,
                         style: AppTypography.bodyLg.copyWith(
-                          color: AppColors.surface.withValues(alpha: 0.84),
+                          color: AppColors.onDark.withValues(alpha: 0.84),
                         ),
                       ),
                       const SizedBox(height: AppSpacing.xl),
@@ -171,9 +171,9 @@ class _ShowcasePill extends StatelessWidget {
         vertical: AppSpacing.xs + 2,
       ),
       decoration: BoxDecoration(
-        color: AppColors.surface.withValues(alpha: 0.1),
+        color: AppColors.onDark.withValues(alpha: 0.1),
         borderRadius: AppRadius.brFull,
-        border: Border.all(color: AppColors.surface.withValues(alpha: 0.2)),
+        border: Border.all(color: AppColors.onDark.withValues(alpha: 0.2)),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -183,7 +183,7 @@ class _ShowcasePill extends StatelessWidget {
           Text(
             label,
             style: AppTypography.labelSm.copyWith(
-              color: AppColors.surface,
+              color: AppColors.onDark,
               fontSize: 11,
             ),
           ),

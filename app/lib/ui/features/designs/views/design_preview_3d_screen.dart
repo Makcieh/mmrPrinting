@@ -114,22 +114,25 @@ class _DesignPreview3dScreenState extends State<DesignPreview3dScreen> {
     final store = MmrScope.of(context);
     final order =
         widget.orderId != null ? store.getOrderById(widget.orderId!) : null;
+    final threeDDesigns = store.designs.where((d) => d.is3d).toList();
     final design = order == null
-        ? (store.getDesignById(widget.designId) ?? store.designs.first)
+        ? (store.getDesignById(widget.designId) ?? threeDDesigns.firstOrNull)
         : null;
 
-    final title = order?.title ?? design!.title;
+    final isBlenderOrder = order?.hasBlenderWorkflow ?? false;
+    final title = order?.title ?? design?.title ?? 'Custom 3D Model';
     final stlMesh = order?.revisedStlMesh ?? design?.stlMesh;
-    final activeFilament = order != null ? _orderFilament : design!.colorOption;
+    final activeFilament =
+        order != null ? _orderFilament : (design?.colorOption ?? 'Ice Blue PLA');
     final formatLabel = order != null
         ? (order.finalModelDelivered ? 'FINAL STL' : order.proofVersion)
-        : design!.fileFormat;
+        : (design?.fileFormat ?? 'STL');
     final dimsLabel = stlMesh?.formattedDimensions ??
         design?.dimensionsOrDpi ??
         '128 × 92 × 46 mm';
     final sizeLabel = order != null
-        ? (order.revisedFileName ?? order.customerFileName ?? 'STL revision')
-        : design!.fileSizeLabel;
+        ? (order.revisedFileName ?? order.customerFileName ?? order.specSummary)
+        : (design?.fileSizeLabel ?? '3.8 MB');
 
     final isWide = MediaQuery.sizeOf(context).width >= 860;
 
@@ -247,8 +250,8 @@ class _DesignPreview3dScreenState extends State<DesignPreview3dScreen> {
                       onTap: () {
                         if (order != null) {
                           setState(() => _orderFilament = f);
-                        } else {
-                          store.updateDesignOption(design!.id, colorOption: f);
+                        } else if (design != null) {
+                          store.updateDesignOption(design.id, colorOption: f);
                         }
                       },
                     ),
@@ -265,7 +268,11 @@ class _DesignPreview3dScreenState extends State<DesignPreview3dScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  order != null ? 'Studio revision details' : 'Print details',
+                  order != null
+                      ? (isBlenderOrder
+                          ? 'Studio Blender revision details'
+                          : '3D Print proof details')
+                      : 'Print details',
                   style: AppTypography.h3,
                 ),
                 const SizedBox(height: AppSpacing.md),
@@ -273,32 +280,45 @@ class _DesignPreview3dScreenState extends State<DesignPreview3dScreen> {
                   _SpecRow(label: 'Order', value: order.orderCode),
                   const Divider(height: AppSpacing.lg),
                   _SpecRow(
-                    label: 'Fulfillment',
-                    value: order.deliveryMode.label,
+                    label: isBlenderOrder ? 'Fulfillment' : 'Material / Specs',
+                    value: isBlenderOrder
+                        ? order.deliveryMode.label
+                        : order.specSummary,
                   ),
                   const Divider(height: AppSpacing.lg),
                   _SpecRow(label: 'Dimensions', value: dimsLabel),
                   const Divider(height: AppSpacing.lg),
-                  _SpecRow(label: 'Agreed quote', value: '₱${order.pricePhp}'),
+                  _SpecRow(label: 'Quote total', value: '₱${order.pricePhp}'),
                   if (order.proofNote.isNotEmpty) ...[
                     const Divider(height: AppSpacing.lg),
-                    Text('Studio Blender notes', style: AppTypography.labelMd),
+                    Text(
+                      isBlenderOrder
+                          ? 'Studio Blender notes'
+                          : 'Studio 3D proof notes',
+                      style: AppTypography.labelMd,
+                    ),
                     const SizedBox(height: 4),
                     Text(order.proofNote, style: AppTypography.bodySm),
                   ],
                 ] else ...[
                   _SpecRow(
                     label: 'Recommended Material',
-                    value: design!.materialOrFabric,
+                    value: design?.materialOrFabric ?? 'PLA+',
                   ),
                   const Divider(height: AppSpacing.lg),
-                  _SpecRow(label: 'Layer height', value: design.layerHeight),
+                  _SpecRow(
+                    label: 'Layer height',
+                    value: design?.layerHeight ?? '0.20 mm',
+                  ),
                   const Divider(height: AppSpacing.lg),
-                  _SpecRow(label: 'Infill', value: design.infill),
+                  _SpecRow(
+                    label: 'Infill',
+                    value: design?.infill ?? '20% Gyroid',
+                  ),
                   const Divider(height: AppSpacing.lg),
                   _SpecRow(
                     label: 'Est. print time',
-                    value: design.estPrintTime,
+                    value: design?.estPrintTime ?? '~3h 40m',
                   ),
                 ],
               ],
@@ -312,7 +332,7 @@ class _DesignPreview3dScreenState extends State<DesignPreview3dScreen> {
             backgroundColor: AppColors.successSubtle,
             child: Row(
               children: [
-                const Icon(Icons.verified_outlined, color: AppColors.success),
+                Icon(Icons.verified_outlined, color: AppColors.success),
                 const SizedBox(width: AppSpacing.md),
                 Expanded(
                   child: Column(
@@ -320,18 +340,22 @@ class _DesignPreview3dScreenState extends State<DesignPreview3dScreen> {
                     children: [
                       Text(
                         order != null
-                            ? (order.agreementSigned
-                                ? 'Design Agreement Confirmed'
-                                : 'Blender Polish Verified')
-                            : design!.verifiedLabel,
+                            ? (isBlenderOrder
+                                ? (order.agreementSigned
+                                    ? 'Design Agreement Confirmed'
+                                    : 'Blender Polish Verified')
+                                : '3D Mesh Verified for Slicing')
+                            : (design?.verifiedLabel ?? 'Manifold mesh'),
                         style: AppTypography.labelMd.copyWith(
                           color: AppColors.success,
                         ),
                       ),
                       Text(
                         order != null
-                            ? 'Watertight STL exported from Apokon Studio Blender'
-                            : '${design!.verifiedSubtitle} · ${design.savedAgoLabel}',
+                            ? (isBlenderOrder
+                                ? 'Watertight STL exported from Apokon Studio Blender'
+                                : 'Checked for watertight manifold walls & clean tolerances')
+                            : '${design?.verifiedSubtitle ?? 'Ready for slicing'} · ${design?.savedAgoLabel ?? 'Ready'}',
                         style: AppTypography.bodySm,
                       ),
                     ],
@@ -350,7 +374,9 @@ class _DesignPreview3dScreenState extends State<DesignPreview3dScreen> {
               leadingIcon: Icons.download_outlined,
               onPressed: () => _downloadFinalModel(context, order),
             )
-          else if (!order.agreementSigned && !store.isAdminMode)
+          else if (isBlenderOrder &&
+              !order.agreementSigned &&
+              !store.isAdminMode)
             AppButton(
               label: 'Approve Design Agreement',
               tone: AppButtonTone.accent,
@@ -361,19 +387,28 @@ class _DesignPreview3dScreenState extends State<DesignPreview3dScreen> {
             AppButton(
               label: store.isAdminMode
                   ? 'Back to Proof Review'
-                  : 'Return to Order Chat',
+                  : 'Open Order Chat',
               leadingIcon: Icons.chat_bubble_outline,
               onPressed: () => context.canPop()
                   ? context.pop()
-                  : context.go('/chat/${order.id}'),
+                  : context.push('/chat/${order.id}'),
             ),
-        ] else
+        ] else if (design != null)
           AppButton(
             label: 'Use in quote request',
             trailingIcon: Icons.arrow_forward,
             onPressed: () {
-              store.selectQuoteDesign(design!.id);
+              store.selectQuoteDesign(design.id);
               context.push('/print/quote');
+            },
+          )
+        else
+          AppButton(
+            label: 'Upload 3D model',
+            trailingIcon: Icons.arrow_forward,
+            onPressed: () {
+              store.selectQuoteService(PrintServiceType.threeDPrinting);
+              context.push('/print/add-file');
             },
           ),
       ],
@@ -399,9 +434,13 @@ class _DesignPreview3dScreenState extends State<DesignPreview3dScreen> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          order != null ? '3D Revision Preview' : 'Design preview',
+                          order != null
+                              ? (isBlenderOrder
+                                  ? '3D Revision Preview'
+                                  : '3D Proof Preview')
+                              : 'Design preview',
                           style: AppTypography.h3.copyWith(
-                            color: AppColors.surface,
+                            color: AppColors.onDark,
                           ),
                         ),
                         Text(

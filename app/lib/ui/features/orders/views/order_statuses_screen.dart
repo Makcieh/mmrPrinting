@@ -72,7 +72,7 @@ class _OrderStatusesScreenState extends State<OrderStatusesScreen> {
                           Text(
                             'Your orders',
                             style: AppTypography.h3.copyWith(
-                              color: AppColors.surface,
+                              color: AppColors.onDark,
                             ),
                           ),
                           Text(
@@ -113,8 +113,10 @@ class _OrderStatusesScreenState extends State<OrderStatusesScreen> {
               ),
             ),
             Expanded(
-              child: ListView(
-                padding: AppBreakpoints.pagePadding(context),
+              child: RefreshIndicator(
+                onRefresh: () => store.syncWithBackend(),
+                child: ListView(
+                  padding: AppBreakpoints.pagePadding(context),
                 children: [
                   AdaptivePageContainer(
                     child: Column(
@@ -161,7 +163,7 @@ class _OrderStatusesScreenState extends State<OrderStatusesScreen> {
                 AppCard(
                   child: Column(
                     children: [
-                      const Icon(
+                      Icon(
                         Icons.person_add_alt_1_outlined,
                         size: 36,
                         color: AppColors.accent,
@@ -206,7 +208,7 @@ class _OrderStatusesScreenState extends State<OrderStatusesScreen> {
                 AppCard(
                   child: Column(
                     children: [
-                      const Icon(
+                      Icon(
                         Icons.inventory_2_outlined,
                         size: 32,
                         color: AppColors.secondary,
@@ -238,6 +240,7 @@ class _OrderStatusesScreenState extends State<OrderStatusesScreen> {
                     ),
                   ),
                 ],
+              ),
               ),
             ),
           ],
@@ -350,22 +353,20 @@ class _OrderStatusCard extends StatelessWidget {
               ),
             ),
             const SizedBox(width: AppSpacing.sm),
-              Expanded(
-                child: AppButton(
-                  label: order.isDesignPolish ? 'Inspect 3D' : 'Preview',
-                  tone: AppButtonTone.secondary,
-                  leadingIcon: Icons.visibility_outlined,
-                  compact: true,
-                  onPressed: () {
-                    final route = order.revisedStlMesh != null
-                        ? '/orders/${order.id}/preview-3d'
-                        : (order.serviceType.is3dFamily
-                            ? '/designs/des_wave/preview-3d'
-                            : '/designs/des_campus_tee/preview-tee');
-                    context.push(route);
-                  },
-                ),
+            Expanded(
+              child: AppButton(
+                label: order.isDesignPolish ? 'Inspect 3D' : 'View proof',
+                tone: AppButtonTone.secondary,
+                leadingIcon: Icons.visibility_outlined,
+                compact: true,
+                onPressed: () {
+                  final route = order.serviceType.is3dFamily
+                      ? '/orders/${order.id}/preview-3d'
+                      : '/orders/${order.id}/preview-tee';
+                  context.push(route);
+                },
               ),
+            ),
           ],
         );
       case OrderStatus.quoted:
@@ -408,12 +409,26 @@ class _OrderStatusCard extends StatelessWidget {
           leadingIcon: Icons.refresh,
           compact: true,
           onPressed: () async {
+            final confirmed = await showAppConfirmDialog(
+              context,
+              icon: Icons.refresh,
+              title: 'Confirm reorder?',
+              message:
+                  'Reorder ${order.title} (${order.specSummary} · Qty ${order.quantity} · ₱${order.pricePhp})? You will be taken straight to the preview screen to check your design.',
+              confirmLabel: 'Confirm reorder',
+              confirmTone: AppButtonTone.accent,
+            );
+            if (!confirmed || !context.mounted) return;
             final newOrder = await store.reorderExisting(order);
             if (!context.mounted) return;
             showAppToast(
               context,
-              'Reorder ${newOrder.orderCode} created for ${newOrder.title}.',
+              'Reorder ${newOrder.orderCode} created — opening preview.',
             );
+            final previewRoute = newOrder.serviceType.is3dFamily
+                ? '/orders/${newOrder.id}/preview-3d'
+                : '/orders/${newOrder.id}/preview-tee';
+            context.push(previewRoute);
           },
         );
     }

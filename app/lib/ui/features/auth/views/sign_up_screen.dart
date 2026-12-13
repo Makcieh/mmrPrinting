@@ -8,6 +8,7 @@ import '../../../core/widgets/app_buttons.dart';
 import '../../../core/widgets/app_dialogs.dart';
 import '../../../core/widgets/app_inputs.dart';
 import '../../../core/widgets/app_vfx_headers.dart';
+import '../../../core/widgets/terms_conditions_sheet.dart';
 import 'auth_adaptive_shell.dart';
 
 /// Screen 03: Sign Up (`Sign Up — MMR Printing`)
@@ -26,6 +27,7 @@ class _SignUpScreenState extends State<SignUpScreen> {
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
   bool _obscurePassword = true;
+  bool _acceptedTerms = false;
   bool _isSubmitting = false;
   String? _errorMessage;
 
@@ -39,6 +41,13 @@ class _SignUpScreenState extends State<SignUpScreen> {
 
   Future<void> _submit() async {
     if (!(_formKey.currentState?.validate() ?? false)) return;
+    if (!_acceptedTerms) {
+      setState(
+        () => _errorMessage =
+            'Please read and agree to the MMR Printing Terms & Conditions before creating your account.',
+      );
+      return;
+    }
     setState(() {
       _isSubmitting = true;
       _errorMessage = null;
@@ -133,7 +142,38 @@ class _SignUpScreenState extends State<SignUpScreen> {
               message: _errorMessage!,
             ),
           ],
-          const SizedBox(height: AppSpacing.xl),
+          const SizedBox(height: AppSpacing.md),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              Checkbox(
+                value: _acceptedTerms,
+                onChanged: (v) => setState(() {
+                  _acceptedTerms = v ?? false;
+                  if (_acceptedTerms) _errorMessage = null;
+                }),
+              ),
+              Expanded(
+                child: Wrap(
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text('I agree to the ', style: AppTypography.bodySm),
+                    InkWell(
+                      onTap: () => showTermsAndConditionsSheet(context),
+                      child: Text(
+                        'Terms & Conditions',
+                        style: AppTypography.labelSm.copyWith(
+                          color: AppColors.accent,
+                          decoration: TextDecoration.underline,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: AppSpacing.lg),
           AppButton(
             label: _isSubmitting ? 'Creating account...' : 'Create account',
             onPressed: _isSubmitting ? null : _submit,
@@ -240,7 +280,7 @@ class _SignUpScreenState extends State<SignUpScreen> {
                               textAlign: TextAlign.center,
                               style: AppTypography.bodyMd.copyWith(
                                 color:
-                                    AppColors.surface.withValues(alpha: 0.9),
+                                    AppColors.onDark.withValues(alpha: 0.9),
                               ),
                             ),
                           ],
@@ -248,9 +288,9 @@ class _SignUpScreenState extends State<SignUpScreen> {
                       ),
                     ),
                     Container(
-                      decoration: const BoxDecoration(
+                      decoration: BoxDecoration(
                         color: AppColors.surface,
-                        borderRadius: BorderRadius.vertical(
+                        borderRadius: const BorderRadius.vertical(
                           top: Radius.circular(AppRadius.xl),
                         ),
                         boxShadow: AppShadows.overlay,

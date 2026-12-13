@@ -5,10 +5,12 @@ import '../../../../domain/models/models.dart';
 import '../../../core/layout/app_breakpoints.dart';
 import '../../../core/theme/app_tokens.dart';
 import '../../../core/widgets/app_cards.dart';
+import '../../../core/widgets/app_dialogs.dart';
 import '../../../core/widgets/app_vfx_headers.dart';
 
-/// Shared Stitch atmospheric VFX header + stage switcher (`Proof | Printing | Pickup`)
-/// used across Admin Proof Review, Printing Queue, and Pickup & Release screens.
+/// Shared Stitch atmospheric VFX header + sequentially gated stage switcher
+/// (`Proof | Printing | Pickup`). Admin cannot jump to Printing until Proof
+/// Review is completed, and cannot jump to Pickup until Printing is completed.
 class AdminStageHeader extends StatelessWidget {
   const AdminStageHeader({
     super.key,
@@ -25,6 +27,11 @@ class AdminStageHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final printingUnlocked =
+        order.status.stageIndex >= OrderStatus.printing.stageIndex;
+    final pickupUnlocked =
+        order.status.stageIndex >= OrderStatus.pickupReady.stageIndex;
+
     return Column(
       children: [
         MmrVfxHeader(
@@ -48,11 +55,13 @@ class AdminStageHeader extends StatelessWidget {
                       Text(
                         title,
                         style: AppTypography.h3.copyWith(
-                          color: AppColors.surface,
+                          color: AppColors.onDark,
                         ),
                       ),
                       Text(
-                        '${order.orderCode} · ${order.customerName}',
+                        '${order.orderCode} · ${order.customerName} · ${order.serviceType.label}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                         style: AppTypography.bodySm.copyWith(
                           color: AppColors.vfxIce,
                         ),
@@ -60,6 +69,7 @@ class AdminStageHeader extends StatelessWidget {
                     ],
                   ),
                 ),
+                const SizedBox(width: AppSpacing.sm),
                 Container(
                   padding: const EdgeInsets.symmetric(
                     horizontal: AppSpacing.sm + 2,
@@ -91,7 +101,7 @@ class AdminStageHeader extends StatelessWidget {
             horizontal: AppSpacing.lg,
             vertical: AppSpacing.sm + 2,
           ),
-          decoration: const BoxDecoration(
+          decoration: BoxDecoration(
             color: AppColors.surface,
             border: Border(bottom: BorderSide(color: AppColors.border)),
           ),
@@ -100,8 +110,10 @@ class AdminStageHeader extends StatelessWidget {
               children: [
                 Expanded(
                   child: AppFilterChip(
-                    label: 'Proof',
-                    icon: Icons.fact_check_outlined,
+                    label: '1. Proof',
+                    icon: printingUnlocked
+                        ? Icons.check_circle_outline
+                        : Icons.fact_check_outlined,
                     selected: activeTab == 'proof',
                     onTap: () =>
                         context.go('/admin/orders/${order.id}/proof'),
@@ -109,22 +121,50 @@ class AdminStageHeader extends StatelessWidget {
                 ),
                 const SizedBox(width: AppSpacing.sm),
                 Expanded(
-                  child: AppFilterChip(
-                    label: 'Printing',
-                    icon: Icons.print_outlined,
-                    selected: activeTab == 'printing',
-                    onTap: () =>
-                        context.go('/admin/orders/${order.id}/printing'),
+                  child: Opacity(
+                    opacity: printingUnlocked ? 1.0 : 0.55,
+                    child: AppFilterChip(
+                      label: '2. Printing',
+                      icon: !printingUnlocked
+                          ? Icons.lock_outline
+                          : (pickupUnlocked
+                              ? Icons.check_circle_outline
+                              : Icons.print_outlined),
+                      selected: activeTab == 'printing',
+                      onTap: () {
+                        if (!printingUnlocked) {
+                          showAppToast(
+                            context,
+                            'Finish & approve Stage 1 (Proof Review) before moving to Printing.',
+                          );
+                          return;
+                        }
+                        context.go('/admin/orders/${order.id}/printing');
+                      },
+                    ),
                   ),
                 ),
                 const SizedBox(width: AppSpacing.sm),
                 Expanded(
-                  child: AppFilterChip(
-                    label: 'Pickup',
-                    icon: Icons.inventory_2_outlined,
-                    selected: activeTab == 'pickup',
-                    onTap: () =>
-                        context.go('/admin/orders/${order.id}/pickup'),
+                  child: Opacity(
+                    opacity: pickupUnlocked ? 1.0 : 0.55,
+                    child: AppFilterChip(
+                      label: '3. Pickup',
+                      icon: !pickupUnlocked
+                          ? Icons.lock_outline
+                          : Icons.inventory_2_outlined,
+                      selected: activeTab == 'pickup',
+                      onTap: () {
+                        if (!pickupUnlocked) {
+                          showAppToast(
+                            context,
+                            'Finish Stage 2 (Mark ready for pickup) before opening Counter Release.',
+                          );
+                          return;
+                        }
+                        context.go('/admin/orders/${order.id}/pickup');
+                      },
+                    ),
                   ),
                 ),
               ],

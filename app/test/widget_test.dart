@@ -2,10 +2,16 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mmr_printing/data/services/platform_storage.dart';
 import 'package:mmr_printing/domain/services/stl_mesh_parser.dart';
 import 'package:mmr_printing/main.dart';
 
 void main() {
+  setUp(() {
+    PlatformStorage.delete('mmr_session_user');
+    PlatformStorage.delete('mmr_session_token');
+    PlatformStorage.delete('mmr_theme_mode');
+  });
   testWidgets('Root URL / redirects cleanly to Welcome for Chrome web',
       (WidgetTester tester) async {
     await tester.pumpWidget(const MmrPrintingApp(initialLocation: '/'));
@@ -100,7 +106,9 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Proof review'), findsOneWidget);
-    expect(find.text('Pre-flight checks'), findsOneWidget);
+    expect(find.text('Apparel Pre-flight checks'), findsOneWidget);
+    expect(find.text('Blender Studio Workflow'), findsNothing);
+    expect(find.text('Request fix'), findsNothing);
   });
 
   testWidgets('3D interactive preview canvas renders & switches presets',
@@ -371,7 +379,7 @@ f 1 2 3 4
     await tester.tap(find.text('Approve Agreement'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Design Agreement confirmed'), findsOneWidget);
+    expect(find.textContaining('Design Agreement Confirmed'), findsWidgets);
   });
 
   testWidgets(
@@ -391,7 +399,7 @@ f 1 2 3 4
     await tester.pumpAndSettle();
 
     expect(find.text('Blender Studio Workflow'), findsOneWidget);
-    expect(find.text('Download .blend'), findsOneWidget);
+    expect(find.text('Re-download .blend'), findsOneWidget);
 
     // Upload a new Blender 3D revision (.stl)
     await tester.ensureVisible(find.text('Upload 3D revision'));
@@ -493,21 +501,30 @@ f 1 2 3 4
     expect(find.text('Invalid email or password.'), findsOneWidget);
     expect(find.text('Admin orders'), findsNothing);
 
-    // Valid dedicated admin credentials unlock Admin Studio
+    // Valid dedicated admin credentials unlock Admin Studio Dashboard
     await tester.enterText(fields.at(1), 'mmrprint2026');
     await tester.tap(find.text('Sign in').last);
     await tester.pumpAndSettle();
 
-    expect(find.text('Admin orders'), findsOneWidget);
+    expect(find.text('Admin dashboard'), findsOneWidget);
+    expect(find.text('Detailed sales ledger'), findsOneWidget);
     expect(find.text('STUDIO OPS'), findsOneWidget);
 
-    // Open Admin Studio Settings sheet (GCash, Apokon info, Password, Demo Reset)
+    // Open Admin Studio Settings sheet (GCash, Socials, Password, Demo Reset)
+    await tester.ensureVisible(find.text('Studio settings'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Studio settings'));
     await tester.pumpAndSettle();
     expect(find.text('GCash & Pickup Details'), findsOneWidget);
     await tester.drag(
       find.text('GCash & Pickup Details'),
-      const Offset(0, -650),
+      const Offset(0, -600),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Social Media Accounts'), findsOneWidget);
+    await tester.drag(
+      find.text('Social Media Accounts'),
+      const Offset(0, -700),
     );
     await tester.pumpAndSettle();
     expect(find.text('Admin Account Password'), findsOneWidget);
@@ -517,5 +534,230 @@ f 1 2 3 4
     );
     await tester.pumpAndSettle();
     expect(find.text('Production Launch Reset'), findsOneWidget);
+  });
+
+  testWidgets(
+      'v1.1 Fixes: View Proof works, no Upload print file in chat, Reorder confirms & opens preview',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(1280, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    // 1. Order Chat has no bulky "Upload print file" button & View Proof opens T-Shirt Proof Preview
+    await tester.pumpWidget(
+      const MmrPrintingApp(
+        key: ValueKey('v11_chat_proof'),
+        initialLocation: '/chat/ord_0241',
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Upload print file'), findsNothing);
+    expect(find.text('Live'), findsOneWidget);
+    await tester.ensureVisible(find.text('View proof'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('View proof'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('T-Shirt proof preview'), findsOneWidget);
+    expect(find.text('T-Shirt proof details'), findsOneWidget);
+
+    // 2. Completed order Reorder shows confirmation dialog & redirects straight to preview
+    await tester.pumpWidget(
+      const MmrPrintingApp(
+        key: ValueKey('v11_reorder_preview'),
+        initialLocation: '/orders',
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Completed'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Reorder').first);
+    await tester.tap(find.text('Reorder').first);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Confirm reorder?'), findsOneWidget);
+    await tester.tap(find.text('Confirm reorder'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('3D Proof Preview'), findsOneWidget);
+  });
+
+  testWidgets(
+      'v1.1 Admin Workflows: Stage gating, disabled Mark Ready, no Order Stage dropdown, QR & Photo Counter Release',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(1280, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    // 1. Admin Orders has NO "Order stage" dropdown
+    await tester.pumpWidget(
+      const MmrPrintingApp(
+        key: ValueKey('v11_admin_orders'),
+        initialLocation: '/admin/orders',
+        initialAsAdmin: true,
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Order stage'), findsNothing);
+
+    // 2. Proof Review locks Stage 2 until all pre-flight checks are complete + confirms advancing
+    await tester.pumpWidget(
+      const MmrPrintingApp(
+        key: ValueKey('v11_stage_gate'),
+        initialLocation: '/admin/orders/ord_0241/proof',
+        initialAsAdmin: true,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Blender Studio Workflow'), findsNothing);
+    expect(find.text('Request fix'), findsNothing);
+
+    // Tapping locked Stage 2 stays on Proof Review
+    await tester.tap(find.text('2. Printing'));
+    await tester.pumpAndSettle();
+    expect(find.text('Proof review'), findsOneWidget);
+
+    // Complete remaining pre-flight checkbox (3rd checkbox)
+    final checkboxes = find.byType(CheckboxListTile);
+    await tester.ensureVisible(checkboxes.at(2));
+    await tester.tap(checkboxes.at(2));
+    await tester.pumpAndSettle();
+
+    await tester.ensureVisible(
+      find.text('Approve proof & proceed to Printing'),
+    );
+    await tester.tap(find.text('Approve proof & proceed to Printing'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Proceed to Printing stage?'), findsOneWidget);
+    await tester.tap(find.text('Approve & proceed'));
+    await tester.pumpAndSettle();
+    expect(find.text('Proof approved · Stage 1 complete'), findsOneWidget);
+
+    // 3. Printing Queue "Mark ready for pickup" confirms and turns disabled/grey
+    await tester.pumpWidget(
+      const MmrPrintingApp(
+        key: ValueKey('v11_printing_disable'),
+        initialLocation: '/admin/orders/ord_0244/printing',
+        initialAsAdmin: true,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final qcBoxes = find.byType(CheckboxListTile);
+    await tester.ensureVisible(qcBoxes.at(1));
+    await tester.tap(qcBoxes.at(1));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(qcBoxes.at(2));
+    await tester.tap(qcBoxes.at(2));
+    await tester.pumpAndSettle();
+
+    await tester.ensureVisible(find.text('Mark ready for pickup'));
+    await tester.tap(find.text('Mark ready for pickup'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Mark ready for pickup?'), findsOneWidget);
+    await tester.tap(find.text('Mark ready'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Marked ready for pickup'), findsOneWidget);
+
+    // 4. Counter Release verifies Paid QR & Pickup Photo Proof
+    await tester.pumpWidget(
+      const MmrPrintingApp(
+        key: ValueKey('v11_counter_release'),
+        initialLocation: '/admin/orders/ord_0239/pickup',
+        initialAsAdmin: true,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('QR Paid Verification'), findsOneWidget);
+    expect(find.text('Pickup Picture Proof'), findsOneWidget);
+
+    await tester.ensureVisible(find.text('Scan customer Pickup QR'));
+    await tester.tap(find.text('Scan customer Pickup QR'));
+    await tester.pumpAndSettle();
+    expect(find.text('QR Verified · Paid'), findsOneWidget);
+
+    await tester.ensureVisible(find.text('Take / upload pickup photo proof'));
+    await tester.tap(find.text('Take / upload pickup photo proof'));
+    await tester.pumpAndSettle();
+    expect(find.text('Photo saved'), findsOneWidget);
+
+    await tester.ensureVisible(find.text('Confirm order picked up'));
+    await tester.tap(find.text('Confirm order picked up'));
+    await tester.pumpAndSettle();
+    expect(find.text('Confirm counter release?'), findsOneWidget);
+    await tester.tap(find.text('Confirm release'));
+    await tester.pumpAndSettle();
+    expect(find.text('Order picked up'), findsOneWidget);
+  });
+
+  testWidgets(
+      'v1.1 Features: AI Assistant, Dark Mode toggle, Social Promo & Terms on Sign Up',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(1280, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(
+      const MmrPrintingApp(
+        key: ValueKey('v11_features_home'),
+        initialLocation: '/home',
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Social Media Promo card present on Home
+    expect(find.text('Facebook'), findsOneWidget);
+    expect(find.text('Instagram'), findsOneWidget);
+    expect(find.text('TikTok'), findsOneWidget);
+
+    // Toggle Dark Mode from sidebar
+    await tester.ensureVisible(find.text('Dark mode'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Dark mode'));
+    await tester.pumpAndSettle();
+    expect(find.text('Light mode'), findsOneWidget);
+
+    // Toggle back to Light Mode so subsequent tests stay light
+    await tester.tap(find.text('Light mode'));
+    await tester.pumpAndSettle();
+
+    // Open MMR AI Assistant and ask a question
+    await tester.ensureVisible(find.text('MMR AI Assistant'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('MMR AI Assistant'));
+    await tester.pumpAndSettle();
+    expect(find.text('Instant quotes · File prep · Live order help'), findsOneWidget);
+    await tester.tap(find.text('How much for 3D printing & tees?'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('starts at ₱279'), findsOneWidget);
+
+    // Sign Up enforces Terms & Conditions agreement
+    await tester.pumpWidget(
+      const MmrPrintingApp(
+        key: ValueKey('v11_signup_terms'),
+        initialLocation: '/sign-up',
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final fields = find.byType(TextFormField);
+    await tester.enterText(fields.at(0), 'Test User');
+    await tester.enterText(fields.at(1), 'test@example.com');
+    await tester.enterText(fields.at(2), 'password123');
+    await tester.ensureVisible(find.text('Create account').last);
+    await tester.tap(find.text('Create account').last);
+    await tester.pumpAndSettle();
+
+    expect(
+      find.textContaining('agree to the MMR Printing Terms & Conditions'),
+      findsOneWidget,
+    );
   });
 }

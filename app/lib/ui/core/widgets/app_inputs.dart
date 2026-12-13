@@ -35,7 +35,7 @@ class AppLabeledField extends StatelessWidget {
                   text: label,
                   style: AppTypography.labelMd,
                   children: requiredField
-                      ? const [
+                      ? [
                           TextSpan(
                             text: ' *',
                             style: TextStyle(color: AppColors.danger),
@@ -78,7 +78,7 @@ class AppStepProgressHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     final activeBarColor = onDark ? AppColors.vfxIce : AppColors.accent;
     final inactiveBarColor =
-        onDark ? AppColors.surface.withValues(alpha: 0.25) : AppColors.border;
+        onDark ? AppColors.onDark.withValues(alpha: 0.25) : AppColors.border;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -89,7 +89,7 @@ class AppStepProgressHeader extends StatelessWidget {
             Text(
               'New print',
               style: AppTypography.labelMd.copyWith(
-                color: onDark ? AppColors.surface : AppColors.primary,
+                color: onDark ? AppColors.onDark : AppColors.primary,
                 fontWeight: FontWeight.w600,
               ),
             ),
@@ -126,7 +126,7 @@ class AppStepProgressHeader extends StatelessWidget {
                         color: onDark
                             ? (i + 1 <= currentStep
                                 ? AppColors.vfxIce
-                                : AppColors.surface.withValues(alpha: 0.72))
+                                : AppColors.onDark.withValues(alpha: 0.72))
                             : (i + 1 <= currentStep
                                 ? AppColors.primary
                                 : AppColors.secondary),

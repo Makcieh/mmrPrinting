@@ -24,12 +24,11 @@ class NewPrintDesignScreen extends StatelessWidget {
       }
       return d.serviceType == draft.serviceType;
     }).toList();
-    final designsToShow =
-        matchingDesigns.isEmpty ? store.designs : matchingDesigns;
+    final isTeeMode = draft.serviceType == PrintServiceType.tshirtPrinting;
     final acceptedFiles = switch (draft.serviceType) {
       PrintServiceType.designPolish => 'BLEND, OBJ, STL, or 3MF',
       PrintServiceType.threeDPrinting => 'STL, OBJ, or 3MF',
-      PrintServiceType.tshirtPrinting => 'PNG or PDF',
+      PrintServiceType.tshirtPrinting => 'PNG, JPG, or PDF',
     };
 
     return Scaffold(
@@ -73,55 +72,85 @@ class NewPrintDesignScreen extends StatelessWidget {
                         ),
                         const SizedBox(height: AppSpacing.xl),
 
-                        AdaptiveResponsiveRows(
-                          twoColumnMinWidth: 640,
-                          spacing: AppSpacing.md,
-                          children: [
-                            for (final design in designsToShow)
-                              AppCard(
-                                selected: draft.selectedDesignId == design.id,
-                                onTap: () => store.selectQuoteDesign(design.id),
-                                child: Row(
-                                  children: [
-                                    AppMediaSlot(
-                                      icon: design.is3d
-                                          ? Icons.view_in_ar_outlined
-                                          : Icons.checkroom_outlined,
-                                      caption: design.title,
-                                      width: 48,
-                                      height: 48,
-                                    ),
-                                    const SizedBox(width: AppSpacing.md),
-                                    Expanded(
-                                      child: Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
-                                        children: [
-                                          Text(
-                                            design.title,
-                                            style: AppTypography.h3,
-                                          ),
-                                          const SizedBox(height: 2),
-                                          Text(
-                                            '${design.fileFormat} · ${design.savedAgoLabel}',
-                                            style: AppTypography.bodySm,
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                    Icon(
-                                      draft.selectedDesignId == design.id
-                                          ? Icons.radio_button_checked
-                                          : Icons.radio_button_unchecked,
-                                      color: draft.selectedDesignId == design.id
-                                          ? AppColors.accent
-                                          : AppColors.tertiary,
-                                    ),
-                                  ],
+                        if (matchingDesigns.isEmpty)
+                          AppCard(
+                            child: Column(
+                              children: [
+                                Icon(
+                                  isTeeMode
+                                      ? Icons.checkroom_outlined
+                                      : Icons.view_in_ar_outlined,
+                                  size: 32,
+                                  color: AppColors.accent,
                                 ),
-                              ),
-                          ],
-                        ),
+                                const SizedBox(height: AppSpacing.sm),
+                                Text(
+                                  isTeeMode
+                                      ? 'No saved T-shirt artwork yet'
+                                      : 'No saved 3D models yet',
+                                  style: AppTypography.h3,
+                                ),
+                                const SizedBox(height: AppSpacing.xs),
+                                Text(
+                                  isTeeMode
+                                      ? 'Upload a 300 DPI PNG, JPG, or PDF artwork file below to continue your T-shirt quote.'
+                                      : 'Upload an $acceptedFiles file below to continue your 3D print quote.',
+                                  style: AppTypography.bodySm,
+                                  textAlign: TextAlign.center,
+                                ),
+                              ],
+                            ),
+                          )
+                        else
+                          AdaptiveResponsiveRows(
+                            twoColumnMinWidth: 640,
+                            spacing: AppSpacing.md,
+                            children: [
+                              for (final design in matchingDesigns)
+                                AppCard(
+                                  selected: draft.selectedDesignId == design.id,
+                                  onTap: () => store.selectQuoteDesign(design.id),
+                                  child: Row(
+                                    children: [
+                                      AppMediaSlot(
+                                        icon: design.is3d
+                                            ? Icons.view_in_ar_outlined
+                                            : Icons.checkroom_outlined,
+                                        caption: design.title,
+                                        width: 48,
+                                        height: 48,
+                                      ),
+                                      const SizedBox(width: AppSpacing.md),
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Text(
+                                              design.title,
+                                              style: AppTypography.h3,
+                                            ),
+                                            const SizedBox(height: 2),
+                                            Text(
+                                              '${design.fileFormat} · ${design.savedAgoLabel}',
+                                              style: AppTypography.bodySm,
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                      Icon(
+                                        draft.selectedDesignId == design.id
+                                            ? Icons.radio_button_checked
+                                            : Icons.radio_button_unchecked,
+                                        color: draft.selectedDesignId == design.id
+                                            ? AppColors.accent
+                                            : AppColors.tertiary,
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                            ],
+                          ),
                         const SizedBox(height: AppSpacing.lg),
 
               AppButton(

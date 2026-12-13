@@ -88,7 +88,7 @@ Future<void> showGcashPaymentSheet(
                     Container(
                       padding: const EdgeInsets.all(AppSpacing.md),
                       decoration: BoxDecoration(
-                        color: AppColors.surface,
+                        color: AppColors.onDark,
                         borderRadius: AppRadius.brSm,
                         border: Border.all(
                           color: AppColors.accent.withValues(alpha: 0.3),
@@ -116,8 +116,8 @@ Future<void> showGcashPaymentSheet(
                                         painter: _QrCodePainter(
                                           seed:
                                               'GCASH:${order.orderCode}:${order.pricePhp}',
-                                          foreground: AppColors.primary,
-                                          accent: AppColors.accent,
+                                          foreground: AppColors.vfxAbyss,
+                                          accent: AppColors.accentSolid,
                                         ),
                                       ),
                                     ),
@@ -126,8 +126,8 @@ Future<void> showGcashPaymentSheet(
                                     painter: _QrCodePainter(
                                       seed:
                                           'GCASH:${order.orderCode}:${order.pricePhp}',
-                                      foreground: AppColors.primary,
-                                      accent: AppColors.accent,
+                                      foreground: AppColors.vfxAbyss,
+                                      accent: AppColors.accentSolid,
                                     ),
                                   ),
                       ),
@@ -227,7 +227,7 @@ Future<void> showPickupPassSheet(
                       width: 40,
                       height: 4,
                       decoration: BoxDecoration(
-                        color: AppColors.surface.withValues(alpha: 0.3),
+                        color: AppColors.onDark.withValues(alpha: 0.3),
                         borderRadius: AppRadius.brFull,
                       ),
                     ),
@@ -251,7 +251,7 @@ Future<void> showPickupPassSheet(
                             Text(
                               order.title,
                               style: AppTypography.h3.copyWith(
-                                color: AppColors.surface,
+                                color: AppColors.onDark,
                               ),
                             ),
                           ],
@@ -262,39 +262,67 @@ Future<void> showPickupPassSheet(
                   ),
                   const SizedBox(height: AppSpacing.xl),
 
-                  // White scannable pickup card
+                  // White scannable pickup card (always crisp light quiet-zone for scanners)
                   Container(
                     padding: const EdgeInsets.all(AppSpacing.lg),
                     decoration: BoxDecoration(
-                      color: AppColors.surface,
+                      color: AppColors.onDark,
                       borderRadius: AppRadius.brMd,
                       boxShadow: AppShadows.overlay,
                     ),
                     child: Column(
                       children: [
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            AppStatusBadge(
+                              label: order.isPaid
+                                  ? 'VERIFIED PAID · ${order.paymentStatus}'
+                                  : 'PAYMENT PENDING · ${order.paymentStatus}',
+                              tone: order.isPaid
+                                  ? AppBadgeTone.success
+                                  : AppBadgeTone.warning,
+                              icon: order.isPaid
+                                  ? Icons.verified_outlined
+                                  : Icons.schedule_outlined,
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: AppSpacing.sm),
                         Text(
-                          'Show this code at the Apokon counter',
-                          style: AppTypography.bodySm,
+                          'Show this QR at the Apokon counter for verification',
+                          style: AppTypography.bodySm.copyWith(
+                            color: const Color(0xFF4B5563),
+                          ),
                         ),
                         const SizedBox(height: AppSpacing.sm),
                         Text(
                           order.pickupCode,
                           style: AppTypography.h1.copyWith(
-                            color: AppColors.primary,
+                            color: const Color(0xFF111827),
                             letterSpacing: 1.5,
                             fontFeatures: AppTypography.tabular,
                           ),
                         ),
                         const SizedBox(height: AppSpacing.md),
                         SizedBox(
-                          width: 136,
-                          height: 136,
+                          width: 148,
+                          height: 148,
                           child: CustomPaint(
                             painter: _QrCodePainter(
-                              seed: 'PICKUP:${order.orderCode}:${order.pickupCode}',
+                              seed: order.qrVerificationPayload,
                               foreground: AppColors.vfxAbyss,
-                              accent: AppColors.accent,
+                              accent: AppColors.accentSolid,
                             ),
+                          ),
+                        ),
+                        const SizedBox(height: AppSpacing.xs),
+                        Text(
+                          order.qrVerificationPayload,
+                          style: AppTypography.bodySm.copyWith(
+                            fontSize: 10,
+                            color: const Color(0xFF6B7280),
+                            fontFeatures: AppTypography.tabular,
                           ),
                         ),
                         const Divider(height: AppSpacing.xl),
@@ -339,7 +367,7 @@ Future<void> showPickupPassSheet(
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: AppTypography.bodySm.copyWith(
-                            color: AppColors.surface.withValues(alpha: 0.85),
+                            color: AppColors.onDark.withValues(alpha: 0.85),
                           ),
                         ),
                       ),
@@ -371,14 +399,17 @@ class _PassMeta extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(label, style: AppTypography.bodySm),
+        Text(
+          label,
+          style: AppTypography.bodySm.copyWith(color: const Color(0xFF4B5563)),
+        ),
         const SizedBox(height: 2),
         Text(
           value,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
           style: AppTypography.labelSm.copyWith(
-            color: AppColors.primary,
+            color: const Color(0xFF111827),
             fontFeatures: AppTypography.tabular,
           ),
         ),
@@ -416,7 +447,7 @@ class _QrCodePainter extends CustomPainter {
       );
       canvas.drawRect(
         Rect.fromLTWH((gx + 1) * cell, (gy + 1) * cell, 5 * cell, 5 * cell),
-        Paint()..color = AppColors.surface,
+        Paint()..color = AppColors.onDark,
       );
       canvas.drawRRect(
         RRect.fromRectAndRadius(

@@ -138,7 +138,12 @@ class _AddFileScreenState extends State<AddFileScreen> {
   }
 
   Future<void> _pickFile() async {
-    final picked = await DesignFilePicker.pickDesignFile();
+    final acceptFilter = switch (_mode) {
+      PrintServiceType.tshirtPrinting => DesignFilePicker.apparelArtworkAccept,
+      PrintServiceType.threeDPrinting => DesignFilePicker.threeDPrintAccept,
+      PrintServiceType.designPolish => DesignFilePicker.threeDRevisionAccept,
+    };
+    final picked = await DesignFilePicker.pickDesignFile(accept: acceptFilter);
     if (!mounted) return;
     if (picked == null) {
       // Non-web/test fallback keeps demo attachment smooth
@@ -269,7 +274,11 @@ class _AddFileScreenState extends State<AddFileScreen> {
           Text('Tap to choose a file', style: AppTypography.h3),
           const SizedBox(height: 2),
           Text(
-            'BLEND, STL, OBJ, 3MF, PNG, JPG, or PDF · Up to 50 MB',
+            isPolish
+                ? 'BLEND, STL, OBJ, or 3MF · Up to 50 MB'
+                : (is3d
+                    ? 'STL, OBJ, or 3MF · Up to 50 MB'
+                    : 'PNG, JPG, WEBP, or PDF (300 DPI) · Up to 50 MB'),
             textAlign: TextAlign.center,
             style: AppTypography.bodySm,
           ),
@@ -361,7 +370,7 @@ class _AddFileScreenState extends State<AddFileScreen> {
                                         Text(
                                           'Blender Source Ready',
                                           style: AppTypography.h3.copyWith(
-                                            color: AppColors.surface,
+                                            color: AppColors.onDark,
                                           ),
                                         ),
                                         Text(
@@ -382,7 +391,7 @@ class _AddFileScreenState extends State<AddFileScreen> {
                                 'Apokon Studio will download your .blend file, polish & fix geometry in Blender, then send a live rotatable 3D proof in Order Chat before final delivery.',
                                 style: AppTypography.bodySm.copyWith(
                                   color:
-                                      AppColors.surface.withValues(alpha: 0.86),
+                                      AppColors.onDark.withValues(alpha: 0.86),
                                 ),
                               ),
                               const SizedBox(height: AppSpacing.md),
@@ -654,8 +663,10 @@ class _AddFileScreenState extends State<AddFileScreen> {
                 helperText: 'Shown in Your designs and quote requests.',
                 child: TextField(
                   controller: _nameController,
-                  decoration: const InputDecoration(
-                    hintText: 'e.g. Capstone Rover Chassis',
+                  decoration: InputDecoration(
+                    hintText: is3d
+                        ? 'e.g. Capstone Rover Chassis'
+                        : 'e.g. Tagum Club Crest Tee',
                   ),
                 ),
               ),
@@ -717,11 +728,13 @@ class _AddFileScreenState extends State<AddFileScreen> {
                         Text(
                           'Add a file',
                           style: AppTypography.h3.copyWith(
-                            color: AppColors.surface,
+                            color: AppColors.onDark,
                           ),
                         ),
                         Text(
-                          'BLEND · STL · OBJ · 3MF · PNG · JPG',
+                          isPolish
+                              ? 'BLEND · STL · OBJ · 3MF'
+                              : (is3d ? 'STL · OBJ · 3MF' : 'PNG · JPG · PDF'),
                           style: AppTypography.bodySm.copyWith(
                             color: AppColors.vfxIce,
                           ),
@@ -744,7 +757,11 @@ class _AddFileScreenState extends State<AddFileScreen> {
                       Text('Upload a design file', style: AppTypography.h1),
                       const SizedBox(height: AppSpacing.xs),
                       Text(
-                        'Upload a Blender project (.blend) for studio polish, a print-ready 3D model, or apparel artwork.',
+                        isPolish
+                            ? 'Upload your Blender (.blend) project for Apokon Studio polishing and live 3D revision proof.'
+                            : (is3d
+                                ? 'Upload a print-ready 3D model (.stl, .obj, or .3mf) and preview filament options.'
+                                : 'Upload high-resolution T-shirt artwork (.png, .jpg, or .pdf) and preview placement on your tee.'),
                         style: AppTypography.bodyMd,
                       ),
                       const SizedBox(height: AppSpacing.lg),
@@ -783,7 +800,7 @@ class _VfxStepPill extends StatelessWidget {
         vertical: AppSpacing.xs,
       ),
       decoration: BoxDecoration(
-        color: AppColors.surface.withValues(alpha: 0.12),
+        color: AppColors.onDark.withValues(alpha: 0.12),
         borderRadius: AppRadius.brFull,
         border: Border.all(
           color: AppColors.vfxIce.withValues(alpha: 0.3),
@@ -792,7 +809,7 @@ class _VfxStepPill extends StatelessWidget {
       child: Text(
         label,
         style: AppTypography.labelSm.copyWith(
-          color: AppColors.surface,
+          color: AppColors.onDark,
           fontSize: 11,
         ),
       ),

@@ -207,10 +207,10 @@ class _AppFilterChipState extends State<AppFilterChip> {
   @override
   Widget build(BuildContext context) {
     final bg = widget.selected
-        ? AppColors.primary
+        ? AppColors.primaryActionBg
         : (_hovered ? AppColors.neutralBg : AppColors.surface);
     final borderColor = widget.selected
-        ? AppColors.primary
+        ? AppColors.primaryActionBg
         : (_hovered ? AppColors.borderStrong : AppColors.border);
 
     return MouseRegion(
@@ -248,7 +248,7 @@ class _AppFilterChipState extends State<AppFilterChip> {
                       widget.icon,
                       size: 15,
                       color: widget.selected
-                          ? AppColors.surface
+                          ? AppColors.onDark
                           : AppColors.secondary,
                     ),
                     const SizedBox(width: AppSpacing.xs),
@@ -263,7 +263,7 @@ class _AppFilterChipState extends State<AppFilterChip> {
                         fontWeight:
                             widget.selected ? FontWeight.w600 : FontWeight.w500,
                         color: widget.selected
-                            ? AppColors.surface
+                            ? AppColors.onDark
                             : AppColors.secondary,
                       ),
                     ),
@@ -290,8 +290,8 @@ class AppMediaSlot extends StatelessWidget {
     required this.caption,
     this.width,
     this.height = 88,
-    this.tintColor = AppColors.accentSubtle,
-    this.iconColor = AppColors.accent,
+    this.tintColor,
+    this.iconColor,
     this.badgeText,
     this.assetPath,
   });
@@ -300,8 +300,8 @@ class AppMediaSlot extends StatelessWidget {
   final String caption;
   final double? width;
   final double height;
-  final Color tintColor;
-  final Color iconColor;
+  final Color? tintColor;
+  final Color? iconColor;
   final String? badgeText;
   final String? assetPath;
 
@@ -393,14 +393,14 @@ class AppMediaSlot extends StatelessWidget {
                       color: AppColors.vfxAbyss.withValues(alpha: 0.78),
                       borderRadius: AppRadius.brFull,
                       border: Border.all(
-                        color: AppColors.surface.withValues(alpha: 0.25),
+                        color: AppColors.onDark.withValues(alpha: 0.25),
                       ),
                     ),
                     child: Text(
                       badgeText!,
                       style: AppTypography.labelSm.copyWith(
                         fontSize: 10,
-                        color: AppColors.surface,
+                        color: AppColors.onDark,
                       ),
                     ),
                   ),
@@ -429,10 +429,12 @@ class AppMediaSlot extends StatelessWidget {
                   end: Alignment.bottomRight,
                   colors: [AppColors.vfxAbyss, AppColors.vfxCobalt],
                 )
-              : const LinearGradient(
+              : LinearGradient(
                   begin: Alignment.topLeft,
                   end: Alignment.bottomRight,
-                  colors: [Color(0xFFF8FAFC), Color(0xFFE2E8F0)],
+                  colors: AppColors.isDark
+                      ? const [Color(0xFF1E293B), Color(0xFF0F172A)]
+                      : const [Color(0xFFF8FAFC), Color(0xFFE2E8F0)],
                 ),
         ),
         alignment: Alignment.center,
@@ -483,7 +485,7 @@ class AppMediaSlot extends StatelessWidget {
       width: width,
       height: height,
       decoration: BoxDecoration(
-        color: tintColor,
+        color: tintColor ?? AppColors.accentSubtle,
         borderRadius: AppRadius.brSm,
         border: Border.all(color: AppColors.border),
       ),
@@ -493,7 +495,11 @@ class AppMediaSlot extends StatelessWidget {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(icon, size: height > 100 ? 34 : 24, color: iconColor),
+                Icon(
+                  icon,
+                  size: height > 100 ? 34 : 24,
+                  color: iconColor ?? AppColors.accent,
+                ),
                 if (height >= 72) ...[
                   const SizedBox(height: 4),
                   Padding(
@@ -560,7 +566,7 @@ class MmrBrandMark extends StatelessWidget {
                 end: Alignment.bottomRight,
                 colors: [AppColors.vfxAbyss, AppColors.vfxCobalt],
               ),
-        color: onDark ? AppColors.surface.withValues(alpha: 0.1) : null,
+        color: onDark ? AppColors.onDark.withValues(alpha: 0.1) : null,
         border: Border.all(
           color: AppColors.vfxIce.withValues(alpha: onDark ? 0.35 : 0.28),
         ),
@@ -573,7 +579,7 @@ class MmrBrandMark extends StatelessWidget {
           child: Text(
             'M',
             style: AppTypography.h3.copyWith(
-              color: AppColors.surface,
+              color: AppColors.onDark,
               fontWeight: FontWeight.w700,
               fontSize: size * 0.48,
               height: 1,

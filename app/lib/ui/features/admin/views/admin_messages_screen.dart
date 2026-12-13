@@ -58,7 +58,7 @@ class _AdminMessagesScreenState extends State<AdminMessagesScreen> {
                         Text(
                           'Customer messages',
                           style: AppTypography.h3.copyWith(
-                            color: AppColors.surface,
+                            color: AppColors.onDark,
                           ),
                         ),
                         Text(
@@ -83,8 +83,10 @@ class _AdminMessagesScreenState extends State<AdminMessagesScreen> {
             ),
           ),
           Expanded(
-            child: ListView(
-              padding: AppBreakpoints.pagePadding(context),
+            child: RefreshIndicator(
+              onRefresh: () => store.syncWithBackend(),
+              child: ListView(
+                padding: AppBreakpoints.pagePadding(context),
               children: [
                 AdaptivePageContainer(
                   child: Column(
@@ -128,12 +130,13 @@ class _AdminMessagesScreenState extends State<AdminMessagesScreen> {
                                         children: [
                                           CircleAvatar(
                                             radius: 20,
-                                            backgroundColor: AppColors.primary,
+                                            backgroundColor:
+                                                AppColors.primaryActionBg,
                                             child: Text(
                                               order.customerInitials,
                                               style: AppTypography.labelSm
                                                   .copyWith(
-                                                color: AppColors.surface,
+                                                color: AppColors.onDark,
                                               ),
                                             ),
                                           ),
@@ -199,6 +202,7 @@ class _AdminMessagesScreenState extends State<AdminMessagesScreen> {
                   ),
                 ),
               ],
+            ),
             ),
           ),
         ],
